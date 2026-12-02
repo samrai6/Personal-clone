@@ -1825,6 +1825,57 @@ async def ai_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await status.edit_text(user_error)
 
 
+async def invite_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Create and send an invite link for a target chat where this bot is an admin."""
+    message = update.effective_message
+    user = update.effective_user
+    if not message or not user:
+        return
+
+    if user.id != OWNER_ID:
+        await reply_text_auto(message, "ಈ command Owner ಮಾತ್ರ ಬಳಸಬಹುದು.")
+        return
+
+    if not context.args:
+        await reply_text_auto(message, "ಬಳಕೆ: <code>/invite -1001234567890</code>", parse_mode="HTML")
+        return
+
+    try:
+        target_chat_id = int(context.args[0])
+    except (TypeError, ValueError):
+        await reply_text_auto(message, "ಸರಿಯಾದ Chat ID ನೀಡಿ. ಉದಾಹರಣೆ: <code>/invite -1001234567890</code>", parse_mode="HTML")
+        return
+
+    try:
+        bot_user = await context.bot.get_me()
+        bot_member = await context.bot.get_chat_member(
+            chat_id=target_chat_id,
+            user_id=bot_user.id,
+        )
+        if bot_member.status not in ("administrator", "creator"):
+            await reply_text_auto(message, "ಈ Chatನಲ್ಲಿ Bot Admin ಅಲ್ಲ. ಮೊದಲು Botಗೆ Admin permission ನೀಡಿ.")
+            return
+
+        invite = await context.bot.create_chat_invite_link(
+            chat_id=target_chat_id,
+            name="Personal-clone invite",
+        )
+        await reply_text_auto(
+            message,
+            "✅ <b>Invite Link Created</b>\n\n"
+            f"<code>{html.escape(invite.invite_link)}</code>",
+            parse_mode="HTML",
+        )
+    except Exception as exc:
+        log.exception("Invite link creation failed for chat %s", target_chat_id)
+        await reply_text_auto(
+            message,
+            "Invite link create ಮಾಡಲು ಆಗಲಿಲ್ಲ. Botಗೆ <b>Invite Users</b> permission ಇದೆಯೇ ಎಂದು ಪರಿಶೀಲಿಸಿ.\n"
+            f"<code>{html.escape(str(exc)[:300])}</code>",
+            parse_mode="HTML",
+        )
+
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     message = update.effective_message
     payload = context.args[0] if context.args else ""
@@ -1990,6 +2041,7 @@ def main():
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("fs", fs_command))
     app.add_handler(CommandHandler("mdb", mdb_command))
+    app.add_handler(CommandHandler("invite", invite_command))
     app.add_handler(CallbackQueryHandler(fs_callback, pattern=r"^fs:"))
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.FORWARDED, accept_source_forward), group=-1)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND, private_reply))
