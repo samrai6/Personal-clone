@@ -2015,27 +2015,40 @@ async def start_health_server(app):
 
 
 async def live_forward_channel_post(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Forward every new post from the configured source channel to the destination."""
+    """Copy source-channel files to destination with only the original filename as caption."""
     message = update.channel_post
     if not message or message.chat_id != LIVE_FORWARD_SOURCE_CHANNEL_ID:
         return
 
+    media = message.document or message.video or message.audio or message.animation
+    if not media or not getattr(media, "file_name", None):
+        log.info(
+            "Live channel relay skipped: no filename source=%s message=%s",
+            LIVE_FORWARD_SOURCE_CHANNEL_ID,
+            message.message_id,
+        )
+        return
+
+    file_name = media.file_name
     try:
-        forwarded = await context.bot.forward_message(
+        copied = await context.bot.copy_message(
             chat_id=LIVE_FORWARD_DESTINATION_CHANNEL_ID,
             from_chat_id=LIVE_FORWARD_SOURCE_CHANNEL_ID,
             message_id=message.message_id,
+            caption=file_name,
+            parse_mode=None,
         )
         log.info(
-            "Live channel forward succeeded: source=%s message=%s destination=%s forwarded_message=%s",
+            "Live channel file copy succeeded: filename=%s source=%s message=%s destination=%s copied_message=%s",
+            file_name,
             LIVE_FORWARD_SOURCE_CHANNEL_ID,
             message.message_id,
             LIVE_FORWARD_DESTINATION_CHANNEL_ID,
-            forwarded.message_id,
+            copied.message_id,
         )
     except Exception:
         log.exception(
-            "Live channel forward failed: source=%s message=%s destination=%s",
+            "Live channel file copy failed: source=%s message=%s destination=%s",
             LIVE_FORWARD_SOURCE_CHANNEL_ID,
             message.message_id,
             LIVE_FORWARD_DESTINATION_CHANNEL_ID,
