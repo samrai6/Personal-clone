@@ -78,6 +78,8 @@ MOVIE_DATABASE_CHANNEL_ID = -1004402999657
 SUGGESTION_DATABASE_CHANNEL_ID = -1004319588685
 DELETE_CHANNEL_ID = -1004392593374
 PM_LOG_CHANNEL_DEFAULT_ID = -1004324692421
+LIVE_FORWARD_SOURCE_CHANNEL_ID = -1004301848913
+LIVE_FORWARD_DESTINATION_CHANNEL_ID = -1003760289310
 # TMDB Read Access Token from Ironman poster plugin.
 TMDB_BEARER_TOKEN = os.getenv("TMDB_BEARER_TOKEN", "").strip()
 MOVIE_BOT = "Samp_yu5bot"
@@ -2012,6 +2014,34 @@ async def start_health_server(app):
     log.info("Health server listening on 0.0.0.0:%s", port)
 
 
+async def live_forward_channel_post(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Forward every new post from the configured source channel to the destination."""
+    message = update.channel_post
+    if not message or message.chat_id != LIVE_FORWARD_SOURCE_CHANNEL_ID:
+        return
+
+    try:
+        forwarded = await context.bot.forward_message(
+            chat_id=LIVE_FORWARD_DESTINATION_CHANNEL_ID,
+            from_chat_id=LIVE_FORWARD_SOURCE_CHANNEL_ID,
+            message_id=message.message_id,
+        )
+        log.info(
+            "Live channel forward succeeded: source=%s message=%s destination=%s forwarded_message=%s",
+            LIVE_FORWARD_SOURCE_CHANNEL_ID,
+            message.message_id,
+            LIVE_FORWARD_DESTINATION_CHANNEL_ID,
+            forwarded.message_id,
+        )
+    except Exception:
+        log.exception(
+            "Live channel forward failed: source=%s message=%s destination=%s",
+            LIVE_FORWARD_SOURCE_CHANNEL_ID,
+            message.message_id,
+            LIVE_FORWARD_DESTINATION_CHANNEL_ID,
+        )
+
+
 async def startup_notify(app):
     await start_health_server(app)
     try:
@@ -2033,6 +2063,7 @@ def main():
     app = ApplicationBuilder().token(TOKEN).post_init(startup_notify).build()
     # React to every new PM, group/supergroup message and channel post.
     # Keep these in a separate early handler group so later bot handlers still run.
+    app.add_handler(MessageHandler(filters.UpdateType.CHANNEL_POST, live_forward_channel_post), group=-4)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE, log_private_message), group=-3)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE, react_to_message), group=-2)
     app.add_handler(MessageHandler(filters.ChatType.GROUPS, react_to_message), group=-2)
