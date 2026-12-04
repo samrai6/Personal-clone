@@ -82,6 +82,9 @@ PM_LOG_CHANNEL_DEFAULT_ID = -1004324692421
 LIVE_FORWARD_SOURCE_CHANNEL_ID = -1004301848913
 LIVE_FORWARD_DESTINATION_CHANNEL_ID = -1003760289310
 
+# Default Source Channel from Nathasha's /fs settings.
+DEFAULT_DUMP_SOURCE_CHANNEL_ID = -1004404504180
+
 # Default Source -> Dumps channels copied from Nathasha's db_settings.py.
 DEFAULT_DUMP_CHANNEL_IDS = [
     -1002638576408,
@@ -265,7 +268,13 @@ def get_source_channel():
 def get_dump_source_channel():
     with db_connect() as conn:
         row = conn.execute("SELECT value FROM settings WHERE key='dump_source_channel_id'").fetchone()
-    return int(row[0]) if row else None
+        if not row:
+            conn.execute(
+                "INSERT INTO settings(key, value) VALUES(?, ?)",
+                ("dump_source_channel_id", str(DEFAULT_DUMP_SOURCE_CHANNEL_ID)),
+            )
+            return DEFAULT_DUMP_SOURCE_CHANNEL_ID
+    return int(row[0])
 
 
 def set_dump_source_channel(chat_id):
