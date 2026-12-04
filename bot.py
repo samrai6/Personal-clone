@@ -2,6 +2,7 @@ import asyncio
 from datetime import datetime
 import base64
 import html
+import json
 import logging
 import os
 import re
@@ -247,6 +248,68 @@ def get_source_channel():
     with db_connect() as conn:
         row = conn.execute("SELECT value FROM settings WHERE key='source_channel_id'").fetchone()
     return int(row[0]) if row else None
+
+
+# Separate Source -> Dumps settings. Keep source_channel_id reserved for the existing PM relay.
+def get_dump_source_channel():
+    with db_connect() as conn:
+        row = conn.execute("SELECT value FROM settings WHERE key='dump_source_channel_id'").fetchone()
+    return int(row[0]) if row else None
+
+
+def set_dump_source_channel(chat_id):
+    with db_connect() as conn:
+        conn.execute(
+            "INSERT INTO settings(key, value) VALUES(?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            ("dump_source_channel_id", str(chat_id)),
+        )
+
+
+def remove_dump_source_channel():
+    with db_connect() as conn:
+        conn.execute("DELETE FROM settings WHERE key='dump_source_channel_id'")
+
+
+def get_dump_channels():
+    with db_connect() as conn:
+        row = conn.execute("SELECT value FROM settings WHERE key='dump_channel_ids'").fetchone()
+    if not row:
+        return []
+    try:
+        values = json.loads(row[0])
+        return list(dict.fromkeys(int(value) for value in values))
+    except (TypeError, ValueError, json.JSONDecodeError):
+        log.warning("Invalid dump_channel_ids setting; treating it as empty")
+        return []
+
+
+def save_dump_channels(channel_ids):
+    unique_ids = list(dict.fromkeys(int(value) for value in channel_ids))
+    with db_connect() as conn:
+        conn.execute(
+            "INSERT INTO settings(key, value) VALUES(?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            ("dump_channel_ids", json.dumps(unique_ids)),
+        )
+
+
+def add_dump_channel(chat_id):
+    channels = get_dump_channels()
+    if chat_id not in channels:
+        channels.append(chat_id)
+        save_dump_channels(channels)
+        return True
+    return False
+
+
+def remove_dump_channel(chat_id):
+    channels = get_dump_channels()
+    if chat_id not in channels:
+        return False
+    channels.remove(chat_id)
+    save_dump_channels(channels)
+    return True
 
 
 def get_database_channel():
@@ -683,6 +746,39 @@ def source_settings_keyboard():
         [InlineKeyboardButton("➕ Set Source" if not get_source_channel() else "🔄 Change Source", callback_data="fs:set")],
         [InlineKeyboardButton("🗑 Remove Source", callback_data="fs:remove")],
     ])
+
+
+def start_owner_keyboard():
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("⚙️ Source & Dumps Settings", callback_data="sd:open")]
+    ])
+
+
+def source_dump_settings_keyboard():
+    source_id = get_dump_source_channel()
+    dumps = get_dump_channels()
+    rows = [
+        [InlineKeyboardButton(
+            "➕ Set Source Channel" if not source_id else "🔄 Change Source Channel",
+            callback_data="sd:set_source",
+        )],
+        [InlineKeyboardButton("➕ Add Dump Channel", callback_data="sd:add_dump")],
+    ]
+    if source_id:
+        rows.append([InlineKeyboardButton("🗑 Remove Source Channel", callback_data="sd:remove_source")])
+    if dumps:
+        rows.append([InlineKeyboardButton(f"📋 View / Remove Dumps ({len(dumps)})", callback_data="sd:list_dumps")])
+    rows.append([InlineKeyboardButton("🔄 Refresh", callback_data="sd:open")])
+    return InlineKeyboardMarkup(rows)
+
+
+def dump_channels_keyboard():
+    rows = [
+        [InlineKeyboardButton(f"🗑 Remove {channel_id}", callback_data=f"sd:remove_dump:{channel_id}")]
+        for channel_id in get_dump_channels()
+    ]
+    rows.append([InlineKeyboardButton("⬅️ Back", callback_data="sd:open")])
+    return InlineKeyboardMarkup(rows)
 
 
 def auto_delete_delay(chat_type):
@@ -1412,6 +1508,75 @@ async def show_movie(message, query, group_check=False, confirmed=False):
 
 
 
+async def source_dump_settings_message(message):
+    source_id = get_dump_source_channel()
+    dumps = get_dump_channels()
+    source_text = f"<code>{source_id}</code>" if source_id else "Not set"
+    dump_text = "\n".join(f"• <code>{channel_id}</code>" for channel_id in dumps) if dumps else "No dump channels added"
+    await message.reply_text(
+        "<b>Source → Dumps Settings</b>\n\n"
+        f"<b>Source:</b> {source_text}\n"
+        f"<b>Dumps ({len(dumps)}):</b>\n{dump_text}\n\n"
+        "Source channelಗೆ ಬರುವ ಪ್ರತಿಯೊಂದು post ಎಲ್ಲಾ Dump channelsಗೆ copy ಆಗುತ್ತದೆ. "
+        "Bot ಎಲ್ಲಾ channelsನಲ್ಲಿ Admin ಆಗಿರಬೇಕು.",
+        parse_mode="HTML",
+        reply_markup=source_dump_settings_keyboard(),
+    )
+
+
+async def source_dump_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    if query.from_user.id != OWNER_ID:
+        await query.answer("Owner ಮಾತ್ರ ಬಳಸಬಹುದು.", show_alert=True)
+        return
+    await query.answer()
+    action = query.data.split(":")
+    if action[1] == "open":
+        source_id = get_dump_source_channel()
+        dumps = get_dump_channels()
+        source_text = f"<code>{source_id}</code>" if source_id else "Not set"
+        dump_text = "\n".join(f"• <code>{channel_id}</code>" for channel_id in dumps) if dumps else "No dump channels added"
+        await query.edit_message_text(
+            "<b>Source → Dumps Settings</b>\n\n"
+            f"<b>Source:</b> {source_text}\n"
+            f"<b>Dumps ({len(dumps)}):</b>\n{dump_text}\n\n"
+            "Source channelಗೆ ಬರುವ ಪ್ರತಿಯೊಂದು post ಎಲ್ಲಾ Dump channelsಗೆ copy ಆಗುತ್ತದೆ. "
+            "Bot ಎಲ್ಲಾ channelsನಲ್ಲಿ Admin ಆಗಿರಬೇಕು.",
+            parse_mode="HTML",
+            reply_markup=source_dump_settings_keyboard(),
+        )
+    elif action[1] == "set_source":
+        context.user_data["waiting_for_dump_source"] = True
+        await query.message.reply_text("ಹೊಸ Source Channel‌ನ ಒಂದು original post ಅನ್ನು forward ಮಾಡಿ.")
+    elif action[1] == "add_dump":
+        context.user_data["waiting_for_dump_add"] = True
+        await query.message.reply_text("Dump ಆಗಿ ಸೇರಿಸಬೇಕಾದ Channel‌ನ ಒಂದು original post ಅನ್ನು forward ಮಾಡಿ.")
+    elif action[1] == "remove_source":
+        remove_dump_source_channel()
+        context.user_data.pop("waiting_for_dump_source", None)
+        await query.edit_message_text(
+            "✅ Source Channel remove ಆಯಿತು.",
+            reply_markup=source_dump_settings_keyboard(),
+        )
+    elif action[1] == "list_dumps":
+        await query.edit_message_text(
+            "<b>Configured Dump Channels</b>\nಕೆಳಗಿನ button ಒತ್ತಿ ಬೇಕಾದ channel remove ಮಾಡಿ.",
+            parse_mode="HTML",
+            reply_markup=dump_channels_keyboard(),
+        )
+    elif action[1] == "remove_dump" and len(action) == 3:
+        try:
+            channel_id = int(action[2])
+        except ValueError:
+            await query.answer("Invalid channel ID.", show_alert=True)
+            return
+        removed = remove_dump_channel(channel_id)
+        await query.edit_message_text(
+            ("✅ Dump channel remove ಆಯಿತು." if removed else "ಈ channel listನಲ್ಲಿ ಇಲ್ಲ."),
+            reply_markup=dump_channels_keyboard() if get_dump_channels() else source_dump_settings_keyboard(),
+        )
+
+
 async def fs_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if update.effective_user.id != OWNER_ID:
         return
@@ -1453,6 +1618,31 @@ async def accept_source_forward(update: Update, context: ContextTypes.DEFAULT_TY
         return
     origin = message.forward_origin
     source_chat = getattr(origin, "chat", None) if origin else None
+    if context.user_data.get("waiting_for_dump_source"):
+        if not source_chat or source_chat.type != "channel":
+            await reply_text_auto(message, "ದಯವಿಟ್ಟು Source Channel‌ನ original post ಅನ್ನು forward ಮಾಡಿ.")
+            return
+        set_dump_source_channel(source_chat.id)
+        context.user_data.pop("waiting_for_dump_source", None)
+        await reply_text_auto(
+            message,
+            f"✅ Source Channel set ಆಯಿತು.\nChannel ID: <code>{source_chat.id}</code>",
+            parse_mode="HTML",
+        )
+        return
+    if context.user_data.get("waiting_for_dump_add"):
+        if not source_chat or source_chat.type != "channel":
+            await reply_text_auto(message, "ದಯವಿಟ್ಟು Dump Channel‌ನ original post ಅನ್ನು forward ಮಾಡಿ.")
+            return
+        added = add_dump_channel(source_chat.id)
+        context.user_data.pop("waiting_for_dump_add", None)
+        await reply_text_auto(
+            message,
+            (f"✅ Dump Channel add ಆಯಿತು: <code>{source_chat.id}</code>" if added
+             else f"ಈ Dump Channel ಈಗಾಗಲೇ add ಆಗಿದೆ: <code>{source_chat.id}</code>"),
+            parse_mode="HTML",
+        )
+        return
     if context.user_data.get("waiting_for_database_channel"):
         if not source_chat or source_chat.type != "channel":
             await reply_text_auto(message, "ದಯವಿಟ್ಟು Movie Database Channel‌ನ original post ಅನ್ನು Forward ಮಾಡಿ.")
@@ -1878,6 +2068,33 @@ async def invite_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
 
 
+async def source_dump_channel_post(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Copy every post from the configured source channel to every configured dump."""
+    message = update.channel_post
+    if not message or message.chat_id != get_dump_source_channel():
+        return
+    dump_ids = get_dump_channels()
+    if not dump_ids:
+        log.info("Source post received but no dump channels are configured: message=%s", message.message_id)
+        return
+    for dump_id in dump_ids:
+        try:
+            await context.bot.copy_message(
+                chat_id=dump_id,
+                from_chat_id=message.chat_id,
+                message_id=message.message_id,
+            )
+            log.info(
+                "Source-to-dump copy succeeded: source=%s message=%s dump=%s",
+                message.chat_id, message.message_id, dump_id,
+            )
+        except Exception:
+            log.exception(
+                "Source-to-dump copy failed: source=%s message=%s dump=%s",
+                message.chat_id, message.message_id, dump_id,
+            )
+
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     message = update.effective_message
     payload = context.args[0] if context.args else ""
@@ -1892,7 +2109,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     await reply_text_auto(
         message,
-        "ನಮಸ್ಕಾರ! Movie ಅಥವಾ Web Series ಹೆಸರು ಕಳುಹಿಸಿ. TMDB details ಕೊಡುತ್ತೇನೆ."
+        "ನಮಸ್ಕಾರ! Movie ಅಥವಾ Web Series ಹೆಸರು ಕಳುಹಿಸಿ. TMDB details ಕೊಡುತ್ತೇನೆ.",
+        reply_markup=start_owner_keyboard() if update.effective_user and update.effective_user.id == OWNER_ID else None,
     )
 
 
@@ -2077,6 +2295,7 @@ def main():
     # React to every new PM, group/supergroup message and channel post.
     # Keep these in a separate early handler group so later bot handlers still run.
     app.add_handler(MessageHandler(filters.UpdateType.CHANNEL_POST, live_forward_channel_post), group=-4)
+    app.add_handler(MessageHandler(filters.UpdateType.CHANNEL_POST, source_dump_channel_post), group=-5)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE, log_private_message), group=-3)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE, react_to_message), group=-2)
     app.add_handler(MessageHandler(filters.ChatType.GROUPS, react_to_message), group=-2)
@@ -2087,6 +2306,7 @@ def main():
     app.add_handler(CommandHandler("mdb", mdb_command))
     app.add_handler(CommandHandler("invite", invite_command))
     app.add_handler(CallbackQueryHandler(fs_callback, pattern=r"^fs:"))
+    app.add_handler(CallbackQueryHandler(source_dump_callback, pattern=r"^sd:"))
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.FORWARDED, accept_source_forward), group=-1)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND, private_reply))
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & ~filters.TEXT & ~filters.COMMAND, private_non_text))
