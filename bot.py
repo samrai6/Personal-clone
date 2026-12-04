@@ -2192,7 +2192,7 @@ async def private_reply(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not link.startswith(("https://", "http://", "t.me/")):
             await reply_text_auto(message, "ಸರಿಯಾದ Link ಕಳುಹಿಸಿ.")
             return
-        caption = f'{pending_photo["title"]}\\n\\n{link}'
+        caption = f'{pending_photo["title"]}\n\n{link}'
         try:
             await context.bot.send_photo(
                 chat_id=message.chat_id,
