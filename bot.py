@@ -81,6 +81,17 @@ DELETE_CHANNEL_ID = -1004392593374
 PM_LOG_CHANNEL_DEFAULT_ID = -1004324692421
 LIVE_FORWARD_SOURCE_CHANNEL_ID = -1004301848913
 LIVE_FORWARD_DESTINATION_CHANNEL_ID = -1003760289310
+
+# Default Source -> Dumps channels copied from Nathasha's db_settings.py.
+DEFAULT_DUMP_CHANNEL_IDS = [
+    -1002638576408,
+    -1002768484256,
+    -1002327754723,
+    -1001987788841,
+    -1003294686985,
+    -1003168185513,
+    -1002850867487,
+]
 # TMDB Read Access Token from Ironman poster plugin.
 TMDB_BEARER_TOKEN = os.getenv("TMDB_BEARER_TOKEN", "").strip()
 MOVIE_BOT = "Samp_yu5bot"
@@ -274,8 +285,13 @@ def remove_dump_source_channel():
 def get_dump_channels():
     with db_connect() as conn:
         row = conn.execute("SELECT value FROM settings WHERE key='dump_channel_ids'").fetchone()
-    if not row:
-        return []
+        if not row:
+            # Seed the seven Nathasha default dump channels on first use.
+            conn.execute(
+                "INSERT INTO settings(key, value) VALUES(?, ?)",
+                ("dump_channel_ids", json.dumps(DEFAULT_DUMP_CHANNEL_IDS)),
+            )
+            return list(DEFAULT_DUMP_CHANNEL_IDS)
     try:
         values = json.loads(row[0])
         return list(dict.fromkeys(int(value) for value in values))
