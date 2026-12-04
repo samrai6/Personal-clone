@@ -1958,6 +1958,22 @@ async def private_non_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     message = update.effective_message
     if not message or update.effective_user.id != message.from_user.id:
         return
+
+    # Nathasha-style Photo + Caption -> ask for a link and place it on line 2.
+    if message.chat.type == "private" and message.photo:
+        caption_lines = [
+            line.strip() for line in (message.caption or "").splitlines() if line.strip()
+        ]
+        if not caption_lines:
+            await reply_text_auto(message, "ಮೊದಲು Photo ಜೊತೆಗೆ Movie title ಕಳುಹಿಸಿ.")
+            return
+        context.user_data["pending_photo_link"] = {
+            "photo_id": message.photo[-1].file_id,
+            "title": caption_lines[0],
+        }
+        await reply_text_auto(message, "2ನೇ ಸಾಲಿಗೆ ಸೇರಿಸಬೇಕಾದ Link ಕಳುಹಿಸಿ.")
+        return
+
     try:
         sent = await relay_private_message(message, context)
         if not sent:
@@ -2169,6 +2185,28 @@ async def private_reply(update: Update, context: ContextTypes.DEFAULT_TYPE):
     message = update.effective_message
     if not message or not message.text:
         return
+
+    pending_photo = context.user_data.get("pending_photo_link")
+    if pending_photo:
+        link = message.text.strip()
+        if not link.startswith(("https://", "http://", "t.me/")):
+            await reply_text_auto(message, "ಸರಿಯಾದ Link ಕಳುಹಿಸಿ.")
+            return
+        caption = f'{pending_photo["title"]}\\n\\n{link}'
+        try:
+            await context.bot.send_photo(
+                chat_id=message.chat_id,
+                photo=pending_photo["photo_id"],
+                caption=caption,
+            )
+        except Exception:
+            log.exception("Photo + caption link delivery failed")
+            await reply_text_auto(message, "Photo ಅನ್ನು ಹೊಸ Caption ಜೊತೆ ಕಳುಹಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.")
+            return
+        finally:
+            context.user_data.pop("pending_photo_link", None)
+        return
+
     query = message.text.strip()
     language_reply = movie_name_script_reply(query)
     if language_reply:
