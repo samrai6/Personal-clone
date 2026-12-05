@@ -1717,6 +1717,29 @@ async def accept_source_forward(update: Update, context: ContextTypes.DEFAULT_TY
     )
 
 
+def save_broadcast_user(update: Update):
+    """Persist every private-chat user so owner broadcasts can reach them."""
+    message = update.effective_message
+    user = update.effective_user
+    if not message or not user or user.is_bot or message.chat.type != "private":
+        return
+    try:
+        with db_connect() as conn:
+            if not hasattr(conn, "users"):
+                raise RuntimeError("Broadcast user storage requires MongoDB")
+            conn.users.update_one(
+                {"user_id": int(user.id)},
+                {"$set": {
+                    "user_id": int(user.id),
+                    "chat_id": int(message.chat_id),
+                    "updated_at": datetime.utcnow(),
+                }},
+                upsert=True,
+            )
+    except Exception:
+        log.exception("Could not save broadcast user_id=%s", user.id)
+
+
 async def log_private_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Log every incoming private message and map it for owner replies from the log channel."""
     message = update.effective_message
@@ -1724,6 +1747,7 @@ async def log_private_message(update: Update, context: ContextTypes.DEFAULT_TYPE
     if not message or not user or user.is_bot or message.chat.type != "private":
         return
 
+    save_broadcast_user(update)
     name = user.full_name or "Unknown"
     username = f"@{user.username}" if user.username else "Not set"
     user_chat = message.text or message.caption or "[Media / attachment]"
@@ -2290,6 +2314,7 @@ async def source_dump_channel_post(update: Update, context: ContextTypes.DEFAULT
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     message = update.effective_message
+    save_broadcast_user(update)
     payload = context.args[0] if context.args else ""
     if payload.startswith("getfile-"):
         title = payload[len("getfile-"):].strip()
@@ -2420,6 +2445,7 @@ async def process_movie_query(message, query, context):
 
 async def private_reply(update: Update, context: ContextTypes.DEFAULT_TYPE):
     message = update.effective_message
+    save_broadcast_user(update)
     if not message or not message.text:
         return
 
