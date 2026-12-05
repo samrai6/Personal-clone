@@ -34,9 +34,11 @@ REACTIONS = [
 
 
 async def react_to_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """React to each incoming message; use a heart if the random emoji is restricted."""
+    """React to normal messages; skip commands so command replies stay fast."""
     message = update.effective_message
     if not message:
+        return
+    if message.text and message.text.startswith("/"):
         return
 
     selected_reaction = random.choice(REACTIONS)
@@ -1751,6 +1753,9 @@ async def log_private_message(update: Update, context: ContextTypes.DEFAULT_TYPE
     user = update.effective_user
     if not message or not user or user.is_bot or message.chat.type != "private":
         return
+    # Commands are handled separately; do not delay /start or /stats with PM logging.
+    if message.text and message.text.startswith("/"):
+        return
 
     save_broadcast_user(update)
     name = user.full_name or "Unknown"
@@ -1763,18 +1768,6 @@ async def log_private_message(update: Update, context: ContextTypes.DEFAULT_TYPE
         "💬 User Chat:\n"
     )
     try:
-        # Keep a durable list of users who have contacted/started the bot.
-        with db_connect() as conn:
-            if hasattr(conn, "users"):
-                conn.users.update_one(
-                    {"user_id": int(user.id)},
-                    {"$set": {
-                        "user_id": int(user.id),
-                        "chat_id": int(message.chat_id),
-                        "updated_at": datetime.utcnow(),
-                    }},
-                    upsert=True,
-                )
         if message.text:
             logged = await context.bot.send_message(
                 chat_id=get_pm_log_channel(),
@@ -2438,7 +2431,8 @@ async def source_dump_channel_post(update: Update, context: ContextTypes.DEFAULT
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     message = update.effective_message
-    save_broadcast_user(update)
+    # Persist the user in the background; never block the welcome reply on MongoDB.
+    asyncio.create_task(asyncio.to_thread(save_broadcast_user, update))
     payload = context.args[0] if context.args else ""
     if payload.startswith("getfile-"):
         title = payload[len("getfile-"):].strip()
