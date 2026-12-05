@@ -1402,7 +1402,15 @@ async def apply_tavily_ott_date(details, provider_lines):
     missing = {"", "not announced yet", "not available", "n/a", "ಬಂದಿಲ್ಲ"}
     if current.casefold() not in missing:
         return provider_lines
-    found = await find_tavily_worldwide_ott_date(details.get("title", ""), details.get("year", ""))
+    try:
+        # Tavily is supplementary OTT research; cap its wait so it cannot hold up movie delivery.
+        found = await asyncio.wait_for(
+            find_tavily_worldwide_ott_date(details.get("title", ""), details.get("year", "")),
+            timeout=4,
+        )
+    except asyncio.TimeoutError:
+        log.info("Tavily OTT lookup timed out; sending the available TMDb details")
+        found = None
     if not found:
         return provider_lines
     updated = []
@@ -2563,22 +2571,38 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     )
 
 
-async def process_movie_query(message, query, context):
-    """Deliver the primary movie result first; build the broader suggestions afterwards."""
+async def _send_movie_suggestions_background(message, query, context, movie_found):
+    """Load supplementary suggestions after the primary movie result has been delivered."""
     pending_key = f"movie_suggestions:{message.chat_id}"
-
-    # The direct title search is much smaller than the full suggestions catalogue.
-    # Do it first so MongoDB catalogue scans and typo-variant searches cannot delay the result.
-    movie_found = await show_movie(message, query, confirmed=True)
-
-    # Suggestions are supplementary: load them only after the movie result has been sent.
-    matches = await find_matching_titles(query)
-    if not matches:
+    try:
+        matches = await find_matching_titles(query)
+        if matches:
+            context.user_data[pending_key] = matches
+            await show_title_suggestions(message, query, matches=matches)
+            return
         context.user_data.pop(pending_key, None)
-        return bool(movie_found)
+        if not movie_found:
+            sent = await relay_private_message(message, context)
+            if not sent:
+                await reply_text_auto(
+                    message,
+                    "ಹತ್ತಿರದ Movie / Web Series ಹೆಸರು ಸಿಗಲಿಲ್ಲ.\nNo close matching titles found.",
+                )
+    except Exception:
+        log.exception("Background movie suggestions failed for query=%r", query)
+        if not movie_found:
+            await reply_text_auto(message, "Movie search ಈಗ ಲಭ್ಯವಿಲ್ಲ. ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಪ್ರಯತ್ನಿಸಿ.")
 
-    context.user_data[pending_key] = matches
-    await show_title_suggestions(message, query, matches=matches)
+
+async def process_movie_query(message, query, context):
+    """Send the movie result first and queue suggestions without holding up later updates."""
+    # The direct title search is much smaller than the full suggestions catalogue.
+    movie_found = await show_movie(message, query, confirmed=True)
+    context.application.create_task(
+        _send_movie_suggestions_background(message, query, context, bool(movie_found)),
+        update=None,
+        name="movie-suggestions",
+    )
     return True
 
 
