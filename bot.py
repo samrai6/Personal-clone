@@ -162,6 +162,10 @@ class MongoDatabaseConnection:
         self.title_index.create_index([("title_base", 1), ("year", 1)], unique=True)
         self.suggestions = self.db["suggestion_titles"]
         self.suggestions.create_index([("title_base", 1), ("year", 1)], unique=True)
+        self.users = self.db["bot_users"]
+        self.users.create_index("user_id", unique=True)
+        self.broadcast_deliveries = self.db["broadcast_deliveries"]
+        self.broadcast_deliveries.create_index([("source_chat_id", 1), ("source_message_id", 1)])
 
     def execute(self, sql, params=()):
         normalized = " ".join(sql.lower().split())
@@ -1730,6 +1734,18 @@ async def log_private_message(update: Update, context: ContextTypes.DEFAULT_TYPE
         "💬 User Chat:\n"
     )
     try:
+        # Keep a durable list of users who have contacted/started the bot.
+        with db_connect() as conn:
+            if hasattr(conn, "users"):
+                conn.users.update_one(
+                    {"user_id": int(user.id)},
+                    {"$set": {
+                        "user_id": int(user.id),
+                        "chat_id": int(message.chat_id),
+                        "updated_at": datetime.utcnow(),
+                    }},
+                    upsert=True,
+                )
         if message.text:
             logged = await context.bot.send_message(
                 chat_id=get_pm_log_channel(),
@@ -2075,6 +2091,121 @@ async def ai_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         else:
             user_error = "OpenRouter API ಸಂಪರ್ಕದಲ್ಲಿ ಸಮಸ್ಯೆಯಾಗಿದೆ. Render Logs ನೋಡಿ."
         await status.edit_text(user_error)
+
+
+
+async def broadcast_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Broadcast a replied-to message to all users who have contacted the bot."""
+    message = update.effective_message
+    user = update.effective_user
+    if not message or not user or user.id != OWNER_ID:
+        return
+    if not message.reply_to_message:
+        await reply_text_auto(
+            message,
+            "Broadcast ಮಾಡಲು ಕಳುಹಿಸಬೇಕಾದ Message‌ಗೆ Reply ಮಾಡಿ ನಂತರ /broadcast ಕಳುಹಿಸಿ.",
+        )
+        return
+
+    source = message.reply_to_message
+    if source.from_user and source.from_user.is_bot:
+        await reply_text_auto(message, "Bot ಕಳುಹಿಸಿದ Message ಅನ್ನು Broadcast ಮಾಡಲು ಸಾಧ್ಯವಿಲ್ಲ.")
+        return
+
+    with db_connect() as conn:
+        if not hasattr(conn, "users") or not hasattr(conn, "broadcast_deliveries"):
+            await reply_text_auto(message, "Broadcast database ಲಭ್ಯವಿಲ್ಲ. MongoDB connection ಪರಿಶೀಲಿಸಿ.")
+            return
+        user_ids = [
+            int(row["user_id"])
+            for row in conn.users.find({}, {"user_id": 1})
+            if row.get("user_id") and int(row["user_id"]) != OWNER_ID
+        ]
+
+    status = await reply_text_auto(message, "📢 Broadcast ಕಳುಹಿಸಲಾಗುತ್ತಿದೆ...")
+    sent_count = 0
+    failed_count = 0
+    for user_id in user_ids:
+        try:
+            copied = await context.bot.copy_message(
+                chat_id=user_id,
+                from_chat_id=source.chat_id,
+                message_id=source.message_id,
+            )
+            with db_connect() as conn:
+                conn.broadcast_deliveries.insert_one({
+                    "source_chat_id": int(source.chat_id),
+                    "source_message_id": int(source.message_id),
+                    "user_id": int(user_id),
+                    "delivered_message_id": int(copied.message_id),
+                    "created_at": datetime.utcnow(),
+                })
+            sent_count += 1
+        except Exception as exc:
+            failed_count += 1
+            log.warning("Broadcast delivery failed: user_id=%s error=%s", user_id, type(exc).__name__)
+
+    await status.edit_text(
+        "✅ <b>Broadcast ಮುಗಿದಿದೆ.</b>\n\n"
+        f"📨 Sent: <b>{sent_count}</b>\n"
+        f"❌ Failed: <b>{failed_count}</b>\n\n"
+        "ಈ Broadcast ಅನ್ನು Delete ಮಾಡಲು, ಇದೇ Original Message‌ಗೆ Reply ಮಾಡಿ /delbroadcast ಕಳುಹಿಸಿ.",
+        parse_mode="HTML",
+    )
+
+
+async def delbroadcast_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Delete copies of the exact broadcast message replied to by the owner."""
+    message = update.effective_message
+    user = update.effective_user
+    if not message or not user or user.id != OWNER_ID:
+        return
+    if not message.reply_to_message:
+        await reply_text_auto(
+            message,
+            "Delete ಮಾಡಬೇಕಾದ Broadcast‌ನ Original Message‌ಗೆ Reply ಮಾಡಿ /delbroadcast ಕಳುಹಿಸಿ.",
+        )
+        return
+
+    source = message.reply_to_message
+    with db_connect() as conn:
+        if not hasattr(conn, "broadcast_deliveries"):
+            await reply_text_auto(message, "Broadcast database ಲಭ್ಯವಿಲ್ಲ. MongoDB connection ಪರಿಶೀಲಿಸಿ.")
+            return
+        deliveries = list(conn.broadcast_deliveries.find({
+            "source_chat_id": int(source.chat_id),
+            "source_message_id": int(source.message_id),
+        }))
+
+    if not deliveries:
+        await reply_text_auto(message, "ಈ Message‌ಗೆ ಸಂಬಂಧಿಸಿದ Broadcast ದಾಖಲೆ ಸಿಗಲಿಲ್ಲ.")
+        return
+
+    deleted_count = 0
+    failed_count = 0
+    for delivery in deliveries:
+        try:
+            await context.bot.delete_message(
+                chat_id=int(delivery["user_id"]),
+                message_id=int(delivery["delivered_message_id"]),
+            )
+            deleted_count += 1
+            with db_connect() as conn:
+                conn.broadcast_deliveries.delete_one({"_id": delivery["_id"]})
+        except Exception as exc:
+            failed_count += 1
+            log.warning(
+                "Broadcast delete failed: user_id=%s message_id=%s error=%s",
+                delivery.get("user_id"), delivery.get("delivered_message_id"), type(exc).__name__,
+            )
+
+    await reply_text_auto(
+        message,
+        "🗑 <b>Broadcast Delete ಪ್ರಕ್ರಿಯೆ ಮುಗಿದಿದೆ.</b>\n\n"
+        f"✅ Deleted: <b>{deleted_count}</b>\n"
+        f"❌ Failed: <b>{failed_count}</b>",
+        parse_mode="HTML",
+    )
 
 
 async def invite_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -2472,6 +2603,8 @@ def main():
     app.add_handler(CommandHandler("fs", fs_command))
     app.add_handler(CommandHandler("mdb", mdb_command))
     app.add_handler(CommandHandler("invite", invite_command))
+    app.add_handler(CommandHandler("broadcast", broadcast_command))
+    app.add_handler(CommandHandler("delbroadcast", delbroadcast_command))
     app.add_handler(CallbackQueryHandler(plan_callback, pattern=r"^plan:"))
     app.add_handler(CallbackQueryHandler(fs_callback, pattern=r"^fs:"))
     app.add_handler(CallbackQueryHandler(source_dump_callback, pattern=r"^sd:"))
