@@ -2,6 +2,7 @@ import asyncio
 from datetime import datetime
 import base64
 import html
+import io
 import json
 import logging
 import os
@@ -792,7 +793,7 @@ def start_keyboard(is_owner=False):
 def plan_keyboard(plan):
     rows = []
     if plan in {"premium", "vip"}:
-        rows.append([InlineKeyboardButton("💳 Payment QR", url="https://kappalol.com/0D9Jt9")])
+        rows.append([InlineKeyboardButton("💳 Payment QR", callback_data="plan:qr")])
     rows.append([InlineKeyboardButton("⬅️ Back", callback_data="plan:home")])
     return InlineKeyboardMarkup(rows)
 
@@ -2184,6 +2185,26 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.answer()
     action = query.data.split(":", 1)[1]
 
+    if action == "qr":
+        qr_path = Path(__file__).with_name("payment_qr.png")
+        with qr_path.open("rb") as qr_file:
+            await context.bot.send_photo(
+                chat_id=query.message.chat_id,
+                photo=qr_file,
+                caption=(
+                    "<b>💳 PAYMENT QR CODE | ಪೇಮೆಂಟ್ QR ಕೋಡ್</b>\\n\\n"
+                    "Scan the QR code to pay. – ಪಾವತಿಸಲು QR ಕೋಡ್ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ.\\n"
+                    "<b>UPI ID:</b> <code>BHARATPE2R0P0O0L3X97363@unitype</code>\\n\\n"
+                    "After payment, send the screenshot to this bot.\\n"
+                    "ಪೇಮೆಂಟ್ ಮಾಡಿದ ನಂತರ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು ಈ ಬಾಟ್‌ಗೆ ಕಳುಹಿಸಿ."
+                ),
+                parse_mode="HTML",
+                reply_markup=InlineKeyboardMarkup([
+                    [InlineKeyboardButton("⬅️ Back", callback_data="plan:home")]
+                ]),
+            )
+        return
+
     if action == "home":
         is_owner = query.from_user.id == OWNER_ID
         await query.edit_message_text(
@@ -2199,30 +2220,34 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     plans = {
         "free": (
-            "<b>🎬 FREE PLAN</b>\\n\\n"
-            "• Movie Search\\n"
-            "• Movie Suggestions\\n"
-            "• Movie Details\\n"
-            "• Existing Shortlink Download Service\\n\\n"
-            "<b>Price: FREE</b>"
+            "<b>🎬 FREE PLAN | ಉಚಿತ ಪ್ಲಾನ್</b>\\n\\n"
+            "• Movie Search – ಸಿನಿಮಾ ಹುಡುಕಾಟ\\n"
+            "• Movie Suggestions – ಸಿನಿಮಾ ಸಲಹೆಗಳು\\n"
+            "• Movie Details – ಸಿನಿಮಾ ವಿವರಗಳು\\n"
+            "• Existing Shortlink Download Service – ಈಗಿರುವ ಶಾರ್ಟ್‌ಲಿಂಕ್ ಡೌನ್‌ಲೋಡ್ ಸೇವೆ\\n\\n"
+            "<b>Price: FREE – ಬೆಲೆ: ಉಚಿತ</b>"
         ),
         "premium": (
-            "<b>⭐ PREMIUM PLAN</b>\\n\\n"
-            "• Direct Files From Bot\\n"
-            "• No Shortlink\\n\\n"
-            "<b>Validity: 30 Days</b>\\n"
-            "<b>Price: ₹30</b>\\n\\n"
-            "<b>UPI ID:</b> <code>BHARATPE2V0P0A0Q2G23308@unitype</code>\\n\\n"
-            "Payment ಮಾಡಿದ ನಂತರ Payment Screenshot ಅನ್ನು Bot‌ಗೆ ಕಳುಹಿಸಿ."
+            "<b>⭐ PREMIUM PLAN | ಪ್ರೀಮಿಯಂ ಪ್ಲಾನ್</b>\\n\\n"
+            "• Direct Files From Bot – ಬಾಟ್‌ನಿಂದ ನೇರವಾಗಿ ಫೈಲ್ಸ್\\n"
+            "• No Shortlink – ಶಾರ್ಟ್‌ಲಿಂಕ್ ಇರುವುದಿಲ್ಲ\\n\\n"
+            "<b>Validity: 30 Days – ಅವಧಿ: 30 ದಿನಗಳು</b>\\n"
+            "<b>Price: ₹30 – ಬೆಲೆ: ₹30</b>\\n\\n"
+            "<b>UPI ID:</b> <code>BHARATPE2R0P0O0L3X97363@unitype</code>\\n\\n"
+            "Click Payment QR to scan and pay. – QR ಸ್ಕ್ಯಾನ್ ಮಾಡಿ ಪಾವತಿಸಿ.\\n"
+            "Payment ಮಾಡಿದ ನಂತರ Screenshot ಅನ್ನು Bot‌ಗೆ ಕಳುಹಿಸಿ.\\n"
+            "ಪಾವತಿ ಮಾಡಿದ ನಂತರ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು ಬಾಟ್‌ಗೆ ಕಳುಹಿಸಿ."
         ),
         "vip": (
-            "<b>👑 VIP PLAN</b>\\n\\n"
-            "• Direct Files From Admin\\n"
-            "• Priority Movie Requests\\n\\n"
-            "<b>Validity: 30 Days</b>\\n"
-            "<b>Price: ₹50</b>\\n\\n"
-            "<b>UPI ID:</b> <code>BHARATPE2V0P0A0Q2G23308@unitype</code>\\n\\n"
-            "Payment ಮಾಡಿದ ನಂತರ Payment Screenshot ಅನ್ನು Bot‌ಗೆ ಕಳುಹಿಸಿ."
+            "<b>👑 VIP PLAN | ವಿಐಪಿ ಪ್ಲಾನ್</b>\\n\\n"
+            "• Direct Files From Admin – ಅಡ್ಮಿನ್‌ನಿಂದ ನೇರವಾಗಿ ಫೈಲ್ಸ್\\n"
+            "• Priority Movie Requests – ಮೂವಿ ರಿಕ್ವೆಸ್ಟ್‌ಗಳಿಗೆ ಮೊದಲ ಆದ್ಯತೆ\\n\\n"
+            "<b>Validity: 30 Days – ಅವಧಿ: 30 ದಿನಗಳು</b>\\n"
+            "<b>Price: ₹50 – ಬೆಲೆ: ₹50</b>\\n\\n"
+            "<b>UPI ID:</b> <code>BHARATPE2R0P0O0L3X97363@unitype</code>\\n\\n"
+            "Click Payment QR to scan and pay. – QR ಸ್ಕ್ಯಾನ್ ಮಾಡಿ ಪಾವತಿಸಿ.\\n"
+            "Payment ಮಾಡಿದ ನಂತರ Screenshot ಅನ್ನು Bot‌ಗೆ ಕಳುಹಿಸಿ.\\n"
+            "ಪಾವತಿ ಮಾಡಿದ ನಂತರ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು ಬಾಟ್‌ಗೆ ಕಳುಹಿಸಿ."
         ),
     }
     if action not in plans:
