@@ -2220,11 +2220,11 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     plans = {
         "free": (
-            "<b>🎬 FREE PLAN | ಉಚಿತ ಪ್ಲಾನ್</b>\\n\\n"
-            "• Movie Search – ಸಿನಿಮಾ ಹುಡುಕಾಟ\\n"
-            "• Movie Suggestions – ಸಿನಿಮಾ ಸಲಹೆಗಳು\\n"
-            "• Movie Details – ಸಿನಿಮಾ ವಿವರಗಳು\\n"
-            "• Existing Shortlink Download Service – ಈಗಿರುವ ಶಾರ್ಟ್‌ಲಿಂಕ್ ಡೌನ್‌ಲೋಡ್ ಸೇವೆ\\n\\n"
+            "<b>🎬 FREE PLAN | ಉಚಿತ ಪ್ಲಾನ್</b>\n\n"
+            "• Movie Search – ಸಿನಿಮಾ ಹುಡುಕಾಟ\n"
+            "• Movie Suggestions – ಸಿನಿಮಾ ಸಲಹೆಗಳು\n"
+            "• Movie Details – ಸಿನಿಮಾ ವಿವರಗಳು\n"
+            "• Existing Shortlink Download Service – ಈಗಿರುವ ಶಾರ್ಟ್‌ಲಿಂಕ್ ಡೌನ್‌ಲೋಡ್ ಸೇವೆ\n\n"
             "<b>Price: FREE – ಬೆಲೆ: ಉಚಿತ</b>"
         ),
         "premium": (
