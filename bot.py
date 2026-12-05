@@ -773,10 +773,28 @@ def source_settings_keyboard():
     ])
 
 
-def start_owner_keyboard():
-    return InlineKeyboardMarkup([
-        [InlineKeyboardButton("⚙️ Source & Dumps Settings", callback_data="sd:open")]
-    ])
+def start_keyboard(is_owner=False):
+    rows = [
+        [
+            InlineKeyboardButton("🎬 Free Plan", callback_data="plan:free"),
+            InlineKeyboardButton("⭐ Premium Plan", callback_data="plan:premium"),
+        ],
+        [
+            InlineKeyboardButton("👑 VIP Plan", callback_data="plan:vip"),
+            InlineKeyboardButton("📢 UPDATES", url="https://t.me/SKR_updates"),
+        ],
+    ]
+    if is_owner:
+        rows.append([InlineKeyboardButton("⚙️ Source & Dumps Settings", callback_data="sd:open")])
+    return InlineKeyboardMarkup(rows)
+
+
+def plan_keyboard(plan):
+    rows = []
+    if plan in {"premium", "vip"}:
+        rows.append([InlineKeyboardButton("💳 Payment QR", url="https://kappalol.com/0D9Jt9")])
+    rows.append([InlineKeyboardButton("⬅️ Back", callback_data="plan:home")])
+    return InlineKeyboardMarkup(rows)
 
 
 def source_dump_settings_keyboard():
@@ -2148,10 +2166,71 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if title:
             await context.bot.send_message(chat_id=message.chat_id, text=title)
         return
+    is_owner = bool(update.effective_user and update.effective_user.id == OWNER_ID)
     await reply_text_auto(
         message,
-        "ನಮಸ್ಕಾರ! Movie ಅಥವಾ Web Series ಹೆಸರು ಕಳುಹಿಸಿ. TMDB details ಕೊಡುತ್ತೇನೆ.",
-        reply_markup=start_owner_keyboard() if update.effective_user and update.effective_user.id == OWNER_ID else None,
+        "<b>🎬 PERSONAL MOVIE BOT</b>\\n\\n"
+        "<b>ನಿಮಗೆ ಯಾವುದೇ Movie ಬೇಕಿದ್ದರೂ ನಮಗೆ Message ಮಾಡಿ. ಅಥವಾ ಯಾವುದೇ ನನ್ನ ಚಾನಲ್ "
+        "Doubts / ಸಮಸ್ಯೆಗಳಿದ್ದರೂ ಮುಕ್ತವಾಗಿ ಕೇಳಿ.</b>\\n\\n"
+        "<b>ನಿಮಗೆ ಮೂವೀಸ್ ಕೊಡಲು ನಾವು ಯಾವಾಗಲೂ ಸಿದ್ಧರಿದ್ದೇವೆ! 😊</b>\\n\\n"
+        "<b>@AirbrotherBot ❤️</b>",
+        parse_mode="HTML",
+        reply_markup=start_keyboard(is_owner=is_owner),
+    )
+
+
+async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    action = query.data.split(":", 1)[1]
+
+    if action == "home":
+        is_owner = query.from_user.id == OWNER_ID
+        await query.edit_message_text(
+            "<b>🎬 PERSONAL MOVIE BOT</b>\\n\\n"
+            "<b>ನಿಮಗೆ ಯಾವುದೇ Movie ಬೇಕಿದ್ದರೂ ನಮಗೆ Message ಮಾಡಿ. ಅಥವಾ ಯಾವುದೇ ನನ್ನ ಚಾನಲ್ "
+            "Doubts / ಸಮಸ್ಯೆಗಳಿದ್ದರೂ ಮುಕ್ತವಾಗಿ ಕೇಳಿ.</b>\\n\\n"
+            "<b>ನಿಮಗೆ ಮೂವೀಸ್ ಕೊಡಲು ನಾವು ಯಾವಾಗಲೂ ಸಿದ್ಧರಿದ್ದೇವೆ! 😊</b>\\n\\n"
+            "<b>@AirbrotherBot ❤️</b>",
+            parse_mode="HTML",
+            reply_markup=start_keyboard(is_owner=is_owner),
+        )
+        return
+
+    plans = {
+        "free": (
+            "<b>🎬 FREE PLAN</b>\\n\\n"
+            "• Movie Search\\n"
+            "• Movie Suggestions\\n"
+            "• Movie Details\\n"
+            "• Existing Shortlink Download Service\\n\\n"
+            "<b>Price: FREE</b>"
+        ),
+        "premium": (
+            "<b>⭐ PREMIUM PLAN</b>\\n\\n"
+            "• Direct Files From Bot\\n"
+            "• No Shortlink\\n\\n"
+            "<b>Validity: 30 Days</b>\\n"
+            "<b>Price: ₹30</b>\\n\\n"
+            "<b>UPI ID:</b> <code>BHARATPE2V0P0A0Q2G23308@unitype</code>\\n\\n"
+            "Payment ಮಾಡಿದ ನಂತರ Payment Screenshot ಅನ್ನು Bot‌ಗೆ ಕಳುಹಿಸಿ."
+        ),
+        "vip": (
+            "<b>👑 VIP PLAN</b>\\n\\n"
+            "• Direct Files From Admin\\n"
+            "• Priority Movie Requests\\n\\n"
+            "<b>Validity: 30 Days</b>\\n"
+            "<b>Price: ₹50</b>\\n\\n"
+            "<b>UPI ID:</b> <code>BHARATPE2V0P0A0Q2G23308@unitype</code>\\n\\n"
+            "Payment ಮಾಡಿದ ನಂತರ Payment Screenshot ಅನ್ನು Bot‌ಗೆ ಕಳುಹಿಸಿ."
+        ),
+    }
+    if action not in plans:
+        return
+    await query.edit_message_text(
+        plans[action],
+        parse_mode="HTML",
+        reply_markup=plan_keyboard(action),
     )
 
 
@@ -2368,6 +2447,7 @@ def main():
     app.add_handler(CommandHandler("fs", fs_command))
     app.add_handler(CommandHandler("mdb", mdb_command))
     app.add_handler(CommandHandler("invite", invite_command))
+    app.add_handler(CallbackQueryHandler(plan_callback, pattern=r"^plan:"))
     app.add_handler(CallbackQueryHandler(fs_callback, pattern=r"^fs:"))
     app.add_handler(CallbackQueryHandler(source_dump_callback, pattern=r"^sd:"))
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.FORWARDED, accept_source_forward), group=-1)
