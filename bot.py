@@ -2519,3 +2519,136 @@ async def group_suggestion_list_save(update: Update, context: ContextTypes.DEFAU
                 "Group suggestion titles saved: count=%s chat=%s message=%s",
                 saved_count, message.chat_id, message.message_id,
             )
+            await reply_text_auto(
+                message,
+                f"✅ {saved_count} Movie names Suggestion Databaseಗೆ save ಆಗಿವೆ.",
+                reply_to_message_id=message.message_id,
+            )
+        else:
+            log.info("No title/year entries found in group list: chat=%s message=%s", message.chat_id, message.message_id)
+    except Exception:
+        log.exception("Could not save group suggestion list")
+
+
+async def health_check(reader, writer):
+    try:
+        await reader.readuntil(b"\r\n\r\n")
+        body = b"Personal-clone Telegram bot is running"
+        response = (
+            b"HTTP/1.1 200 OK\r\n"
+            b"Content-Type: text/plain; charset=utf-8\r\n"
+            + f"Content-Length: {len(body)}\r\n".encode()
+            + b"Connection: close\r\n\r\n"
+            + body
+        )
+        writer.write(response)
+        await writer.drain()
+    except Exception:
+        log.exception("Health check failed")
+    finally:
+        writer.close()
+        await writer.wait_closed()
+
+
+async def start_health_server(app):
+    port = int(os.getenv("PORT", "10000"))
+    server = await asyncio.start_server(health_check, "0.0.0.0", port)
+    app.bot_data["health_server"] = server
+    app.bot_data["health_server_task"] = asyncio.create_task(server.serve_forever())
+    log.info("Health server listening on 0.0.0.0:%s", port)
+
+
+async def live_forward_channel_post(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Copy source-channel files to destination with only the original filename as caption."""
+    message = update.channel_post
+    if not message or message.chat_id != LIVE_FORWARD_SOURCE_CHANNEL_ID:
+        return
+
+    media = message.document or message.video or message.audio or message.animation
+    if not media or not getattr(media, "file_name", None):
+        log.info(
+            "Live channel relay skipped: no filename source=%s message=%s",
+            LIVE_FORWARD_SOURCE_CHANNEL_ID,
+            message.message_id,
+        )
+        return
+
+    file_name = media.file_name
+    try:
+        copied = await context.bot.copy_message(
+            chat_id=LIVE_FORWARD_DESTINATION_CHANNEL_ID,
+            from_chat_id=LIVE_FORWARD_SOURCE_CHANNEL_ID,
+            message_id=message.message_id,
+            caption=file_name,
+            parse_mode=None,
+        )
+        log.info(
+            "Live channel file copy succeeded: filename=%s source=%s message=%s destination=%s copied_message=%s",
+            file_name,
+            LIVE_FORWARD_SOURCE_CHANNEL_ID,
+            message.message_id,
+            LIVE_FORWARD_DESTINATION_CHANNEL_ID,
+            copied.message_id,
+        )
+    except Exception:
+        log.exception(
+            "Live channel file copy failed: source=%s message=%s destination=%s",
+            LIVE_FORWARD_SOURCE_CHANNEL_ID,
+            message.message_id,
+            LIVE_FORWARD_DESTINATION_CHANNEL_ID,
+        )
+
+
+async def startup_notify(app):
+    await start_health_server(app)
+    try:
+        sent = await app.bot.send_message(chat_id=OWNER_ID, text="I'm.alive sir 🤓")
+        schedule_auto_delete(sent, app.bot)
+        log.info("Startup notification sent to owner")
+    except Exception as exc:
+        log.warning("Startup notification failed (%s)", type(exc).__name__)
+
+
+def main():
+    missing = []
+    if not TOKEN:
+        missing.append("BOT_TOKEN")
+    if not MONGODB_URI:
+        missing.append("MONGODB_URI")
+    if missing:
+        raise SystemExit("Missing configuration: " + ", ".join(missing))
+    app = ApplicationBuilder().token(TOKEN).post_init(startup_notify).build()
+    # React to every new PM, group/supergroup message and channel post.
+    # Keep these in a separate early handler group so later bot handlers still run.
+    app.add_handler(MessageHandler(filters.UpdateType.CHANNEL_POST, live_forward_channel_post), group=-4)
+    app.add_handler(MessageHandler(filters.UpdateType.CHANNEL_POST, source_dump_channel_post), group=-5)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE, log_private_message), group=-3)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE, react_to_message), group=-2)
+    app.add_handler(MessageHandler(filters.ChatType.GROUPS, react_to_message), group=-2)
+    app.add_handler(MessageHandler(filters.UpdateType.CHANNEL_POST, react_to_message), group=-2)
+    app.add_handler(CommandHandler("ai", ai_command))
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("fs", fs_command))
+    app.add_handler(CommandHandler("mdb", mdb_command))
+    app.add_handler(CommandHandler("invite", invite_command))
+    app.add_handler(CommandHandler("broadcast", broadcast_command))
+    app.add_handler(CommandHandler("delbroadcast", delbroadcast_command))
+    app.add_handler(CallbackQueryHandler(plan_callback, pattern=r"^plan:"))
+    app.add_handler(CallbackQueryHandler(fs_callback, pattern=r"^fs:"))
+    app.add_handler(CallbackQueryHandler(source_dump_callback, pattern=r"^sd:"))
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.FORWARDED, accept_source_forward), group=-1)
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND, private_reply))
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & ~filters.TEXT & ~filters.COMMAND, private_non_text))
+    app.add_handler(MessageHandler(filters.ChatType.GROUPS & filters.REPLY, source_discussion_reply), group=-1)
+    app.add_handler(MessageHandler(filters.ChatType.GROUPS & filters.TEXT & ~filters.COMMAND, group_check), group=0)
+    app.add_handler(MessageHandler(filters.ChatType.GROUPS & filters.TEXT & ~filters.COMMAND, group_suggestion_list_save), group=1)
+    app.add_handler(MessageHandler(filters.UpdateType.CHANNEL_POST, source_channel_reply))
+    app.add_handler(MessageHandler(filters.UpdateType.CHANNEL_POST, pm_log_channel_reply), group=-1)
+    app.add_handler(MessageHandler(filters.UpdateType.CHANNEL_POST, movie_database_channel_post), group=1)
+    app.add_handler(MessageHandler(filters.UpdateType.CHANNEL_POST, suggestion_database_channel_post), group=2)
+    app.add_handler(MessageHandler(filters.UpdateType.CHANNEL_POST, movie_ott_update_channel_post), group=3)
+    app.run_polling(allowed_updates=Update.ALL_TYPES)
+
+
+if __name__ == "__main__":
+    main()
