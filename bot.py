@@ -2170,10 +2170,10 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     is_owner = bool(update.effective_user and update.effective_user.id == OWNER_ID)
     await reply_text_auto(
         message,
-        "<b>🎬 PERSONAL MOVIE BOT</b>\\n\\n"
+        "<b>🎬 PERSONAL MOVIE BOT</b>\n\n"
         "<b>ನಿಮಗೆ ಯಾವುದೇ Movie ಬೇಕಿದ್ದರೂ ನಮಗೆ Message ಮಾಡಿ. ಅಥವಾ ಯಾವುದೇ ನನ್ನ ಚಾನಲ್ "
-        "Doubts / ಸಮಸ್ಯೆಗಳಿದ್ದರೂ ಮುಕ್ತವಾಗಿ ಕೇಳಿ.</b>\\n\\n"
-        "<b>ನಿಮಗೆ ಮೂವೀಸ್ ಕೊಡಲು ನಾವು ಯಾವಾಗಲೂ ಸಿದ್ಧರಿದ್ದೇವೆ! 😊</b>\\n\\n"
+        "Doubts / ಸಮಸ್ಯೆಗಳಿದ್ದರೂ ಮುಕ್ತವಾಗಿ ಕೇಳಿ.</b>\n\n"
+        "<b>ನಿಮಗೆ ಮೂವೀಸ್ ಕೊಡಲು ನಾವು ಯಾವಾಗಲೂ ಸಿದ್ಧರಿದ್ದೇವೆ! 😊</b>\n\n"
         "<b>@AirbrotherBot ❤️</b>",
         parse_mode="HTML",
         reply_markup=start_keyboard(is_owner=is_owner),
@@ -2192,10 +2192,10 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 chat_id=query.message.chat_id,
                 photo=qr_file,
                 caption=(
-                    "<b>💳 PAYMENT QR CODE | ಪೇಮೆಂಟ್ QR ಕೋಡ್</b>\\n\\n"
-                    "Scan the QR code to pay. – ಪಾವತಿಸಲು QR ಕೋಡ್ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ.\\n"
-                    "<b>UPI ID:</b> <code>BHARATPE2R0P0O0L3X97363@unitype</code>\\n\\n"
-                    "After payment, send the screenshot to this bot.\\n"
+                    "<b>💳 PAYMENT QR CODE | ಪೇಮೆಂಟ್ QR ಕೋಡ್</b>\n\n"
+                    "Scan the QR code to pay. – ಪಾವತಿಸಲು QR ಕೋಡ್ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ.\n"
+                    "<b>UPI ID:</b> <code>BHARATPE2R0P0O0L3X97363@unitype</code>\n\n"
+                    "After payment, send the screenshot to this bot.\n"
                     "ಪೇಮೆಂಟ್ ಮಾಡಿದ ನಂತರ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು ಈ ಬಾಟ್‌ಗೆ ಕಳುಹಿಸಿ."
                 ),
                 parse_mode="HTML",
@@ -2208,10 +2208,10 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if action == "home":
         is_owner = query.from_user.id == OWNER_ID
         await query.edit_message_text(
-            "<b>🎬 PERSONAL MOVIE BOT</b>\\n\\n"
+            "<b>🎬 PERSONAL MOVIE BOT</b>\n\n"
             "<b>ನಿಮಗೆ ಯಾವುದೇ Movie ಬೇಕಿದ್ದರೂ ನಮಗೆ Message ಮಾಡಿ. ಅಥವಾ ಯಾವುದೇ ನನ್ನ ಚಾನಲ್ "
-            "Doubts / ಸಮಸ್ಯೆಗಳಿದ್ದರೂ ಮುಕ್ತವಾಗಿ ಕೇಳಿ.</b>\\n\\n"
-            "<b>ನಿಮಗೆ ಮೂವೀಸ್ ಕೊಡಲು ನಾವು ಯಾವಾಗಲೂ ಸಿದ್ಧರಿದ್ದೇವೆ! 😊</b>\\n\\n"
+            "Doubts / ಸಮಸ್ಯೆಗಳಿದ್ದರೂ ಮುಕ್ತವಾಗಿ ಕೇಳಿ.</b>\n\n"
+            "<b>ನಿಮಗೆ ಮೂವೀಸ್ ಕೊಡಲು ನಾವು ಯಾವಾಗಲೂ ಸಿದ್ಧರಿದ್ದೇವೆ! 😊</b>\n\n"
             "<b>@AirbrotherBot ❤️</b>",
             parse_mode="HTML",
             reply_markup=start_keyboard(is_owner=is_owner),
@@ -2228,25 +2228,25 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "<b>Price: FREE – ಬೆಲೆ: ಉಚಿತ</b>"
         ),
         "premium": (
-            "<b>⭐ PREMIUM PLAN | ಪ್ರೀಮಿಯಂ ಪ್ಲಾನ್</b>\\n\\n"
-            "• Direct Files From Bot – ಬಾಟ್‌ನಿಂದ ನೇರವಾಗಿ ಫೈಲ್ಸ್\\n"
-            "• No Shortlink – ಶಾರ್ಟ್‌ಲಿಂಕ್ ಇರುವುದಿಲ್ಲ\\n\\n"
-            "<b>Validity: 30 Days – ಅವಧಿ: 30 ದಿನಗಳು</b>\\n"
-            "<b>Price: ₹30 – ಬೆಲೆ: ₹30</b>\\n\\n"
-            "<b>UPI ID:</b> <code>BHARATPE2R0P0O0L3X97363@unitype</code>\\n\\n"
-            "Click Payment QR to scan and pay. – QR ಸ್ಕ್ಯಾನ್ ಮಾಡಿ ಪಾವತಿಸಿ.\\n"
-            "Payment ಮಾಡಿದ ನಂತರ Screenshot ಅನ್ನು Bot‌ಗೆ ಕಳುಹಿಸಿ.\\n"
+            "<b>⭐ PREMIUM PLAN | ಪ್ರೀಮಿಯಂ ಪ್ಲಾನ್</b>\n\n"
+            "• Direct Files From Bot – ಬಾಟ್‌ನಿಂದ ನೇರವಾಗಿ ಫೈಲ್ಸ್\n"
+            "• No Shortlink – ಶಾರ್ಟ್‌ಲಿಂಕ್ ಇರುವುದಿಲ್ಲ\n\n"
+            "<b>Validity: 30 Days – ಅವಧಿ: 30 ದಿನಗಳು</b>\n"
+            "<b>Price: ₹30 – ಬೆಲೆ: ₹30</b>\n\n"
+            "<b>UPI ID:</b> <code>BHARATPE2R0P0O0L3X97363@unitype</code>\n\n"
+            "Click Payment QR to scan and pay. – QR ಸ್ಕ್ಯಾನ್ ಮಾಡಿ ಪಾವತಿಸಿ.\n"
+            "Payment ಮಾಡಿದ ನಂತರ Screenshot ಅನ್ನು Bot‌ಗೆ ಕಳುಹಿಸಿ.\n"
             "ಪಾವತಿ ಮಾಡಿದ ನಂತರ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು ಬಾಟ್‌ಗೆ ಕಳುಹಿಸಿ."
         ),
         "vip": (
-            "<b>👑 VIP PLAN | ವಿಐಪಿ ಪ್ಲಾನ್</b>\\n\\n"
-            "• Direct Files From Admin – ಅಡ್ಮಿನ್‌ನಿಂದ ನೇರವಾಗಿ ಫೈಲ್ಸ್\\n"
-            "• Priority Movie Requests – ಮೂವಿ ರಿಕ್ವೆಸ್ಟ್‌ಗಳಿಗೆ ಮೊದಲ ಆದ್ಯತೆ\\n\\n"
-            "<b>Validity: 30 Days – ಅವಧಿ: 30 ದಿನಗಳು</b>\\n"
-            "<b>Price: ₹50 – ಬೆಲೆ: ₹50</b>\\n\\n"
-            "<b>UPI ID:</b> <code>BHARATPE2R0P0O0L3X97363@unitype</code>\\n\\n"
-            "Click Payment QR to scan and pay. – QR ಸ್ಕ್ಯಾನ್ ಮಾಡಿ ಪಾವತಿಸಿ.\\n"
-            "Payment ಮಾಡಿದ ನಂತರ Screenshot ಅನ್ನು Bot‌ಗೆ ಕಳುಹಿಸಿ.\\n"
+            "<b>👑 VIP PLAN | ವಿಐಪಿ ಪ್ಲಾನ್</b>\n\n"
+            "• Direct Files From Admin – ಅಡ್ಮಿನ್‌ನಿಂದ ನೇರವಾಗಿ ಫೈಲ್ಸ್\n"
+            "• Priority Movie Requests – ಮೂವಿ ರಿಕ್ವೆಸ್ಟ್‌ಗಳಿಗೆ ಮೊದಲ ಆದ್ಯತೆ\n\n"
+            "<b>Validity: 30 Days – ಅವಧಿ: 30 ದಿನಗಳು</b>\n"
+            "<b>Price: ₹50 – ಬೆಲೆ: ₹50</b>\n\n"
+            "<b>UPI ID:</b> <code>BHARATPE2R0P0O0L3X97363@unitype</code>\n\n"
+            "Click Payment QR to scan and pay. – QR ಸ್ಕ್ಯಾನ್ ಮಾಡಿ ಪಾವತಿಸಿ.\n"
+            "Payment ಮಾಡಿದ ನಂತರ Screenshot ಅನ್ನು Bot‌ಗೆ ಕಳುಹಿಸಿ.\n"
             "ಪಾವತಿ ಮಾಡಿದ ನಂತರ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು ಬಾಟ್‌ಗೆ ಕಳುಹಿಸಿ."
         ),
     }
