@@ -111,6 +111,9 @@ OMDB_BASE = "https://www.omdbapi.com/"
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "").strip()
 LANGUAGE = "en-US"
 
+_HTTP_CLIENT = None
+_API_CACHE = {}
+_API_CACHE_TTL = 180
 COUNTRY = "IN"
 
 
@@ -868,24 +871,62 @@ async def reply_photo_auto(message, *args, **kwargs):
     return sent
 
 
+async def get_http_client():
+    global _HTTP_CLIENT
+    if _HTTP_CLIENT is None or _HTTP_CLIENT.is_closed:
+        _HTTP_CLIENT = httpx.AsyncClient(
+            timeout=httpx.Timeout(10.0, connect=5.0),
+            limits=httpx.Limits(max_connections=30, max_keepalive_connections=15),
+        )
+    return _HTTP_CLIENT
+
+
+async def close_http_client(app):
+    global _HTTP_CLIENT
+    if _HTTP_CLIENT is not None and not _HTTP_CLIENT.is_closed:
+        await _HTTP_CLIENT.aclose()
+    _HTTP_CLIENT = None
+
+
+async def cached_api_json(cache_key, request_factory):
+    now = time.monotonic()
+    cached = _API_CACHE.get(cache_key)
+    if cached and now - cached[0] < _API_CACHE_TTL:
+        return cached[1]
+    response = await request_factory()
+    data = response.json()
+    _API_CACHE[cache_key] = (now, data)
+    if len(_API_CACHE) > 500:
+        cutoff = now - _API_CACHE_TTL
+        for key in [key for key, value in _API_CACHE.items() if value[0] < cutoff]:
+            _API_CACHE.pop(key, None)
+    return data
+
+
 async def tmdb_get(path, params=None):
     query = dict(params or {})
     query.setdefault("language", LANGUAGE)
     headers = {"Authorization": f"Bearer {TMDB_BEARER_TOKEN}", "accept": "application/json"}
-    async with httpx.AsyncClient(timeout=15) as client:
+    cache_key = ("tmdb", path, tuple(sorted((str(k), str(v)) for k, v in query.items())))
+    async def request():
+        client = await get_http_client()
         response = await client.get(TMDB_BASE + path, params=query, headers=headers)
         response.raise_for_status()
-        return response.json()
+        return response
+    return await cached_api_json(cache_key, request)
 
 
 async def omdb_get(params):
     if not OMDB_API_KEY:
         return None
     query = {"apikey": OMDB_API_KEY, **params}
-    async with httpx.AsyncClient(timeout=15) as client:
+    cache_key = ("omdb", tuple(sorted((str(k), str(v)) for k, v in query.items())))
+    async def request():
+        client = await get_http_client()
         response = await client.get(OMDB_BASE, params=query)
         response.raise_for_status()
-        data = response.json()
+        return response
+    data = await cached_api_json(cache_key, request)
     if data.get("Response") != "True":
         return None
     return data
@@ -1294,12 +1335,8 @@ async def release_and_ott(kind, item_id):
             log.warning("Release-date lookup unavailable (%s)", type(exc).__name__)
             release_lines.append("🇮🇳 India Theatrical Release Date: Not Announced Yet")
     else:
+        # Content ratings do not provide the TV first-air date; avoid an extra API call.
         release_lines.append("🇮🇳 India First Air Date: Not Announced Yet")
-        try:
-            data = await tmdb_get(f"/tv/{item_id}/content_ratings")
-            # TV first digital dates are not consistently exposed by TMDb.
-        except Exception:
-            pass
 
     try:
         data = await tmdb_get(f"/{kind}/{item_id}/watch/providers")
@@ -1408,7 +1445,7 @@ async def apply_tavily_ott_date(details, provider_lines):
         # Tavily is supplementary OTT research; cap its wait so it cannot hold up movie delivery.
         found = await asyncio.wait_for(
             find_tavily_worldwide_ott_date(details.get("title", ""), details.get("year", "")),
-            timeout=4,
+            timeout=1.5,
         )
     except asyncio.TimeoutError:
         log.info("Tavily OTT lookup timed out; sending the available TMDb details")
@@ -2781,7 +2818,7 @@ def main():
         missing.append("MONGODB_URI")
     if missing:
         raise SystemExit("Missing configuration: " + ", ".join(missing))
-    app = ApplicationBuilder().token(TOKEN).post_init(startup_notify).build()
+    app = ApplicationBuilder().token(TOKEN).post_init(startup_notify).post_shutdown(close_http_client).build()
     # React to every new PM, group/supergroup message and channel post.
     # Keep these in a separate early handler group so later bot handlers still run.
     app.add_handler(MessageHandler(filters.UpdateType.CHANNEL_POST, live_forward_channel_post), group=-4)
