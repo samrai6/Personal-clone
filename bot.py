@@ -2345,9 +2345,9 @@ async def stats_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             _load_stats_snapshot
         )
         await status_message.edit_text(
-            "📊 <b>BOT STATISTICS</b>\\n\\n"
-            f"» ᴛᴏᴛᴀʟ ᴜsᴇʀs - <b>{total_users}</b>\\n"
-            f"» ᴛᴏᴛᴀʟ ɢʀᴏᴜᴘs - <b>{total_groups}</b>\\n"
+            "📊 <b>BOT STATISTICS</b>\n\n"
+            f"» ᴛᴏᴛᴀʟ ᴜsᴇʀs - <b>{total_users}</b>\n"
+            f"» ᴛᴏᴛᴀʟ ɢʀᴏᴜᴘs - <b>{total_groups}</b>\n"
             f"» ᴘʀᴇᴍɪᴜᴍ ᴜsᴇʀs - <b>{premium_users}</b>",
             parse_mode="HTML",
         )
