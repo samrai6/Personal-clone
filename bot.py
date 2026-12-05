@@ -9,6 +9,7 @@ import os
 import re
 import random
 import sqlite3
+import time
 import unicodedata
 from pathlib import Path
 from difflib import SequenceMatcher
@@ -2305,28 +2306,56 @@ async def track_bot_membership(update: Update, context: ContextTypes.DEFAULT_TYP
         log.exception("Could not update group membership stats: chat_id=%s", chat.id)
 
 
+# Keep a short-lived stats snapshot so repeated /stats calls avoid repeated DB queries.
+# Run synchronous database work in a worker thread so the Telegram event loop stays responsive.
+_STATS_CACHE_TTL = 20
+_stats_cache = {"created_at": 0.0, "data": None}
+
+
+def _load_stats_snapshot():
+    now = time.monotonic()
+    cached = _stats_cache["data"]
+    if cached is not None and now - _stats_cache["created_at"] < _STATS_CACHE_TTL:
+        return cached
+
+    with db_connect() as conn:
+        total_users = conn.users.count_documents({})
+        total_groups = conn.groups.count_documents({}) if hasattr(conn, "groups") else 0
+        premium_users = conn.premium_users.count_documents({}) if hasattr(conn, "premium_users") else 0
+
+    snapshot = (total_users, total_groups, premium_users)
+    _stats_cache["data"] = snapshot
+    _stats_cache["created_at"] = now
+    return snapshot
+
+
 async def stats_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Show total registered users, tracked groups and active premium users to the owner."""
+    """Reply immediately, then edit with the database statistics like Ironman."""
     message = update.effective_message
     user = update.effective_user
     if not message or not user or user.id != OWNER_ID:
         return
+
+    # Send a quick first response; database calls must not block other bot updates.
+    status_message = await reply_text_auto(
+        message, "⏳ <b>Stats ಲೋಡ್ ಆಗುತ್ತಿದೆ...</b>", parse_mode="HTML"
+    )
     try:
-        with db_connect() as conn:
-            total_users = conn.users.count_documents({})
-            total_groups = conn.groups.count_documents({}) if hasattr(conn, "groups") else 0
-            premium_users = conn.premium_users.count_documents({}) if hasattr(conn, "premium_users") else 0
-        await reply_text_auto(
-            message,
-            "📊 <b>BOT STATISTICS</b>\n\n"
-            f"» ᴛᴏᴛᴀʟ ᴜsᴇʀs - <b>{total_users}</b>\n"
-            f"» ᴛᴏᴛᴀʟ ɢʀᴏᴜᴘs - <b>{total_groups}</b>\n"
+        total_users, total_groups, premium_users = await asyncio.to_thread(
+            _load_stats_snapshot
+        )
+        await status_message.edit_text(
+            "📊 <b>BOT STATISTICS</b>\\n\\n"
+            f"» ᴛᴏᴛᴀʟ ᴜsᴇʀs - <b>{total_users}</b>\\n"
+            f"» ᴛᴏᴛᴀʟ ɢʀᴏᴜᴘs - <b>{total_groups}</b>\\n"
             f"» ᴘʀᴇᴍɪᴜᴍ ᴜsᴇʀs - <b>{premium_users}</b>",
             parse_mode="HTML",
         )
     except Exception:
         log.exception("Stats command failed")
-        await reply_text_auto(message, "Stats ಪಡೆಯಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. Database ಪರಿಶೀಲಿಸಿ.")
+        await status_message.edit_text(
+            "Stats ಪಡೆಯಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. Database ಪರಿಶೀಲಿಸಿ."
+        )
 
 
 async def invite_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
