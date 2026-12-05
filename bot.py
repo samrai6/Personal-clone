@@ -2148,8 +2148,11 @@ async def broadcast_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if user_id and int(user_id) != OWNER_ID
         )
 
+    started_at = asyncio.get_running_loop().time()
     status = await reply_text_auto(message, "📢 Broadcast ಕಳುಹಿಸಲಾಗುತ್ತಿದೆ...")
     sent_count = 0
+    blocked_count = 0
+    deleted_count = 0
     failed_count = 0
     for user_id in user_ids:
         try:
@@ -2168,13 +2171,28 @@ async def broadcast_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 })
             sent_count += 1
         except Exception as exc:
-            failed_count += 1
-            log.warning("Broadcast delivery failed: user_id=%s error=%s", user_id, type(exc).__name__)
+            error_text = str(exc).casefold()
+            if "blocked" in error_text and "bot" in error_text:
+                blocked_count += 1
+            elif "user is deactivated" in error_text or "user_deactivated" in error_text:
+                deleted_count += 1
+            else:
+                failed_count += 1
+            log.warning(
+                "Broadcast delivery failed: user_id=%s error=%s details=%s",
+                user_id, type(exc).__name__, str(exc)[:200],
+            )
 
+    elapsed = int(asyncio.get_running_loop().time() - started_at)
+    elapsed_text = f"{elapsed // 60}m {elapsed % 60}s"
     await status.edit_text(
-        "✅ <b>Broadcast ಮುಗಿದಿದೆ.</b>\n\n"
-        f"📨 Sent: <b>{sent_count}</b>\n"
-        f"❌ Failed: <b>{failed_count}</b>\n\n"
+        "✅ <b>Broadcast Completed.</b>\n\n"
+        f"🕒 <b>Time:</b> {elapsed_text}\n"
+        f"👥 <b>Total:</b> {len(user_ids)}\n"
+        f"📬 <b>Success:</b> {sent_count}\n"
+        f"⛔ <b>Blocked:</b> {blocked_count}\n"
+        f"🗑️ <b>Deleted:</b> {deleted_count}\n"
+        f"❌ <b>Failed:</b> {failed_count}\n\n"
         "ಈ Broadcast ಅನ್ನು Delete ಮಾಡಲು, ಇದೇ Original Message‌ಗೆ Reply ಮಾಡಿ /delbroadcast ಕಳುಹಿಸಿ.",
         parse_mode="HTML",
     )
