@@ -15,7 +15,7 @@ from difflib import SequenceMatcher
 
 import httpx
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update, ReactionTypeEmoji
-from telegram.ext import ApplicationBuilder, CallbackQueryHandler, CommandHandler, MessageHandler, ContextTypes, filters
+from telegram.ext import ApplicationBuilder, CallbackQueryHandler, ChatMemberHandler, CommandHandler, MessageHandler, ContextTypes, filters
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -166,6 +166,10 @@ class MongoDatabaseConnection:
         self.users.create_index("user_id", unique=True)
         self.broadcast_deliveries = self.db["broadcast_deliveries"]
         self.broadcast_deliveries.create_index([("source_chat_id", 1), ("source_message_id", 1)])
+        self.groups = self.db["bot_groups"]
+        self.groups.create_index("chat_id", unique=True)
+        self.premium_users = self.db["premium_users"]
+        self.premium_users.create_index("user_id", unique=True)
 
     def execute(self, sql, params=()):
         normalized = " ".join(sql.lower().split())
@@ -2252,6 +2256,79 @@ async def delbroadcast_command(update: Update, context: ContextTypes.DEFAULT_TYP
     )
 
 
+async def track_group(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Remember groups where the bot is present and receives an update."""
+    message = update.effective_message
+    chat = update.effective_chat
+    if not chat or chat.type not in ("group", "supergroup"):
+        return
+    try:
+        with db_connect() as conn:
+            if hasattr(conn, "groups"):
+                conn.groups.update_one(
+                    {"chat_id": int(chat.id)},
+                    {"$set": {
+                        "chat_id": int(chat.id),
+                        "title": chat.title or "Unknown",
+                        "updated_at": datetime.utcnow(),
+                    }, "$setOnInsert": {"added_at": datetime.utcnow()}},
+                    upsert=True,
+                )
+    except Exception:
+        log.exception("Could not save group for stats: chat_id=%s", chat.id)
+
+
+async def track_bot_membership(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Add/remove a group from stats when Telegram reports bot membership changes."""
+    change = update.my_chat_member
+    if not change or change.chat.type not in ("group", "supergroup"):
+        return
+    chat = change.chat
+    status = change.new_chat_member.status
+    try:
+        with db_connect() as conn:
+            if not hasattr(conn, "groups"):
+                return
+            if status in ("member", "administrator", "creator"):
+                conn.groups.update_one(
+                    {"chat_id": int(chat.id)},
+                    {"$set": {
+                        "chat_id": int(chat.id),
+                        "title": chat.title or "Unknown",
+                        "updated_at": datetime.utcnow(),
+                    }, "$setOnInsert": {"added_at": datetime.utcnow()}},
+                    upsert=True,
+                )
+            elif status in ("left", "kicked"):
+                conn.groups.delete_one({"chat_id": int(chat.id)})
+    except Exception:
+        log.exception("Could not update group membership stats: chat_id=%s", chat.id)
+
+
+async def stats_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Show total registered users, tracked groups and active premium users to the owner."""
+    message = update.effective_message
+    user = update.effective_user
+    if not message or not user or user.id != OWNER_ID:
+        return
+    try:
+        with db_connect() as conn:
+            total_users = conn.users.count_documents({})
+            total_groups = conn.groups.count_documents({}) if hasattr(conn, "groups") else 0
+            premium_users = conn.premium_users.count_documents({}) if hasattr(conn, "premium_users") else 0
+        await reply_text_auto(
+            message,
+            "📊 <b>BOT STATISTICS</b>\n\n"
+            f"» ᴛᴏᴛᴀʟ ᴜsᴇʀs - <b>{total_users}</b>\n"
+            f"» ᴛᴏᴛᴀʟ ɢʀᴏᴜᴘs - <b>{total_groups}</b>\n"
+            f"» ᴘʀᴇᴍɪᴜᴍ ᴜsᴇʀs - <b>{premium_users}</b>",
+            parse_mode="HTML",
+        )
+    except Exception:
+        log.exception("Stats command failed")
+        await reply_text_auto(message, "Stats ಪಡೆಯಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. Database ಪರಿಶೀಲಿಸಿ.")
+
+
 async def invite_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Create and send an invite link for a target chat where this bot is an admin."""
     message = update.effective_message
@@ -2649,6 +2726,9 @@ def main():
     app.add_handler(CommandHandler("fs", fs_command))
     app.add_handler(CommandHandler("mdb", mdb_command))
     app.add_handler(CommandHandler("invite", invite_command))
+    app.add_handler(CommandHandler("stats", stats_command))
+    app.add_handler(MessageHandler(filters.ChatType.GROUPS, track_group), group=-6)
+    app.add_handler(ChatMemberHandler(track_bot_membership, ChatMemberHandler.MY_CHAT_MEMBER), group=-6)
     app.add_handler(CommandHandler("broadcast", broadcast_command))
     app.add_handler(CommandHandler("delbroadcast", delbroadcast_command))
     app.add_handler(CallbackQueryHandler(plan_callback, pattern=r"^plan:"))
