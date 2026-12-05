@@ -2221,33 +2221,33 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     plans = {
         "free": (
             "<b>🎬 FREE PLAN | ಉಚಿತ ಪ್ಲಾನ್</b>\n\n"
-            "• Movie Search – ಸಿನಿಮಾ ಹುಡುಕಾಟ\n"
+            "<b>• Movie Search – ಸಿನಿಮಾ ಹುಡುಕಾಟ\n"
             "• Movie Suggestions – ಸಿನಿಮಾ ಸಲಹೆಗಳು\n"
             "• Movie Details – ಸಿನಿಮಾ ವಿವರಗಳು\n"
             "• Existing Shortlink Download Service – ಈಗಿರುವ ಶಾರ್ಟ್‌ಲಿಂಕ್ ಡೌನ್‌ಲೋಡ್ ಸೇವೆ\n\n"
-            "<b>Price: FREE – ಬೆಲೆ: ಉಚಿತ</b>"
+            "Price: FREE – ಬೆಲೆ: ಉಚಿತ</b>"
         ),
         "premium": (
             "<b>⭐ PREMIUM PLAN | ಪ್ರೀಮಿಯಂ ಪ್ಲಾನ್</b>\n\n"
-            "• Direct Files From Bot – ಬಾಟ್‌ನಿಂದ ನೇರವಾಗಿ ಫೈಲ್ಸ್\n"
+            "<b>• Direct Files From Bot – ಬಾಟ್‌ನಿಂದ ನೇರವಾಗಿ ಫೈಲ್ಸ್\n"
             "• No Shortlink – ಶಾರ್ಟ್‌ಲಿಂಕ್ ಇರುವುದಿಲ್ಲ\n\n"
-            "<b>Validity: 30 Days – ಅವಧಿ: 30 ದಿನಗಳು</b>\n"
-            "<b>Price: ₹30 – ಬೆಲೆ: ₹30</b>\n\n"
+            "Validity: 30 Days – ಅವಧಿ: 30 ದಿನಗಳು\n"
+            "Price: ₹30 – ಬೆಲೆ: ₹30</b>\n\n"
             "<b>UPI ID:</b> <code>BHARATPE2R0P0O0L3X97363@unitype</code>\n\n"
-            "Click Payment QR to scan and pay. – QR ಸ್ಕ್ಯಾನ್ ಮಾಡಿ ಪಾವತಿಸಿ.\n"
+            "<b>Click Payment QR to scan and pay. – QR ಸ್ಕ್ಯಾನ್ ಮಾಡಿ ಪಾವತಿಸಿ.\n"
             "Payment ಮಾಡಿದ ನಂತರ Screenshot ಅನ್ನು Bot‌ಗೆ ಕಳುಹಿಸಿ.\n"
-            "ಪಾವತಿ ಮಾಡಿದ ನಂತರ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು ಬಾಟ್‌ಗೆ ಕಳುಹಿಸಿ."
+            "ಪಾವತಿ ಮಾಡಿದ ನಂತರ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು ಬಾಟ್‌ಗೆ ಕಳುಹಿಸಿ.</b>"
         ),
         "vip": (
             "<b>👑 VIP PLAN | ವಿಐಪಿ ಪ್ಲಾನ್</b>\n\n"
-            "• Direct Files From Admin – ಅಡ್ಮಿನ್‌ನಿಂದ ನೇರವಾಗಿ ಫೈಲ್ಸ್\n"
+            "<b>• Direct Files From Admin – ಅಡ್ಮಿನ್‌ನಿಂದ ನೇರವಾಗಿ ಫೈಲ್ಸ್\n"
             "• Priority Movie Requests – ಮೂವಿ ರಿಕ್ವೆಸ್ಟ್‌ಗಳಿಗೆ ಮೊದಲ ಆದ್ಯತೆ\n\n"
-            "<b>Validity: 30 Days – ಅವಧಿ: 30 ದಿನಗಳು</b>\n"
-            "<b>Price: ₹50 – ಬೆಲೆ: ₹50</b>\n\n"
+            "Validity: 30 Days – ಅವಧಿ: 30 ದಿನಗಳು\n"
+            "Price: ₹50 – ಬೆಲೆ: ₹50</b>\n\n"
             "<b>UPI ID:</b> <code>BHARATPE2R0P0O0L3X97363@unitype</code>\n\n"
-            "Click Payment QR to scan and pay. – QR ಸ್ಕ್ಯಾನ್ ಮಾಡಿ ಪಾವತಿಸಿ.\n"
+            "<b>Click Payment QR to scan and pay. – QR ಸ್ಕ್ಯಾನ್ ಮಾಡಿ ಪಾವತಿಸಿ.\n"
             "Payment ಮಾಡಿದ ನಂತರ Screenshot ಅನ್ನು Bot‌ಗೆ ಕಳುಹಿಸಿ.\n"
-            "ಪಾವತಿ ಮಾಡಿದ ನಂತರ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು ಬಾಟ್‌ಗೆ ಕಳುಹಿಸಿ."
+            "ಪಾವತಿ ಮಾಡಿದ ನಂತರ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು ಬಾಟ್‌ಗೆ ಕಳುಹಿಸಿ.</b>"
         ),
     }
     if action not in plans:
