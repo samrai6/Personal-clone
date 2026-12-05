@@ -25,58 +25,59 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 log = logging.getLogger(__name__)
 
 
-# Match Ironman's random message reaction behavior.
+# Use the user's selected 27 reactions; unsupported reactions fall back to ❤️.
 REACTIONS = [
-    "🤝", "🦚", "🦋", "😇", "🤗", "😍", "👍", "🎅", "🥰", "🤩", "😱",
-    "🤣", "😘", "👏", "😛", "😈", "🎉", "⚡️", "🫡", "🤓", "😎",
-    "🏆", "🔥", "🤭", "🆒", "👻", "😁",
+    "😇", "🤗", "😍", "💯", "🍿", "👌", "👍", "🎅", "🥰", "🤩", "😱", "🤣",
+    "😘", "👏", "😛", "😈", "🎉", "⚡️", "🫡", "🤓", "😎", "🏆", "🔥", "🤭",
+    "🆒", "👻", "😁",
 ]
 
 
-async def react_to_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """React to normal messages; skip commands so command replies stay fast."""
-    message = update.effective_message
-    if not message:
-        return
-    if message.text and message.text.startswith("/"):
-        return
-
+async def _apply_message_reaction(bot, chat_id, message_id):
     selected_reaction = random.choice(REACTIONS)
     try:
-        await context.bot.set_message_reaction(
-            chat_id=message.chat_id,
-            message_id=message.message_id,
+        await bot.set_message_reaction(
+            chat_id=chat_id,
+            message_id=message_id,
             reaction=[ReactionTypeEmoji(selected_reaction)],
             is_big=True,
         )
         log.info(
             "Message reaction set: chat_id=%s message_id=%s reaction=%s",
-            message.chat_id, message.message_id, selected_reaction,
+            chat_id, message_id, selected_reaction,
         )
         return
     except Exception:
         log.warning(
             "Random reaction %s was rejected; trying heart: chat_id=%s message_id=%s",
-            selected_reaction, message.chat_id, message.message_id,
+            selected_reaction, chat_id, message_id,
         )
 
     try:
-        await context.bot.set_message_reaction(
-            chat_id=message.chat_id,
-            message_id=message.message_id,
+        await bot.set_message_reaction(
+            chat_id=chat_id,
+            message_id=message_id,
             reaction=[ReactionTypeEmoji("❤️")],
             is_big=True,
         )
-        log.info(
-            "Fallback heart reaction set: chat_id=%s message_id=%s",
-            message.chat_id, message.message_id,
-        )
+        log.info("Fallback heart reaction set: chat_id=%s message_id=%s", chat_id, message_id)
     except Exception:
-        # Do not let a reaction permission/API error stop other message handlers.
         log.exception(
             "Both random and heart reactions failed: chat_id=%s message_id=%s",
-            message.chat_id, message.message_id,
+            chat_id, message_id,
         )
+
+
+async def react_to_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Schedule reactions in the background so replies never wait for Telegram's reaction API."""
+    message = update.effective_message
+    if not message or (message.text and message.text.startswith("/")):
+        return
+    context.application.create_task(
+        _apply_message_reaction(context.bot, message.chat_id, message.message_id),
+        update=update,
+        name="message-reaction",
+    )
 TOKEN = os.getenv("BOT_TOKEN", "")
 OWNER_ID = 1315244338
 MOVIE_DATABASE_CHANNEL_ID = -1004402999657
@@ -1747,49 +1748,58 @@ def save_broadcast_user(update: Update):
         log.exception("Could not save broadcast user_id=%s", user.id)
 
 
+async def _log_private_message_background(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Persist and log a PM without blocking the user's reply handler."""
+    message = update.effective_message
+    user = update.effective_user
+    try:
+        await asyncio.to_thread(save_broadcast_user, update)
+        name = user.full_name or "Unknown"
+        username = f"@{user.username}" if user.username else "Not set"
+        user_chat = message.text or message.caption or "[Media / attachment]"
+        header = (
+            f"👤 User Name: {name}\n"
+            f"🔗 Username: {username}\n"
+            f"🆔 User ID: {user.id}\n"
+            "💬 User Chat:\n"
+        )
+        log_channel = await asyncio.to_thread(get_pm_log_channel)
+        if message.text:
+            logged = await context.bot.send_message(
+                chat_id=log_channel,
+                text=(header + user_chat)[:4000],
+                disable_web_page_preview=True,
+            )
+            await asyncio.to_thread(save_relay_mapping, logged.message_id, user.id)
+        else:
+            logged = await context.bot.send_message(
+                chat_id=log_channel,
+                text=header + user_chat[:500],
+            )
+            await asyncio.to_thread(save_relay_mapping, logged.message_id, user.id)
+            copied = await context.bot.copy_message(
+                chat_id=log_channel,
+                from_chat_id=message.chat_id,
+                message_id=message.message_id,
+            )
+            await asyncio.to_thread(save_relay_mapping, copied.message_id, user.id)
+    except Exception as exc:
+        log.exception("Could not log private message to PM log channel (%s)", type(exc).__name__)
+
+
 async def log_private_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Log every incoming private message and map it for owner replies from the log channel."""
+    """Queue PM persistence/logging so normal replies start immediately."""
     message = update.effective_message
     user = update.effective_user
     if not message or not user or user.is_bot or message.chat.type != "private":
         return
-    # Commands are handled separately; do not delay /start or /stats with PM logging.
     if message.text and message.text.startswith("/"):
         return
-
-    save_broadcast_user(update)
-    name = user.full_name or "Unknown"
-    username = f"@{user.username}" if user.username else "Not set"
-    user_chat = message.text or message.caption or "[Media / attachment]"
-    header = (
-        f"👤 User Name: {name}\n"
-        f"🔗 Username: {username}\n"
-        f"🆔 User ID: {user.id}\n"
-        "💬 User Chat:\n"
+    context.application.create_task(
+        _log_private_message_background(update, context),
+        update=update,
+        name="private-message-logging",
     )
-    try:
-        if message.text:
-            logged = await context.bot.send_message(
-                chat_id=get_pm_log_channel(),
-                text=(header + user_chat)[:4000],
-                disable_web_page_preview=True,
-            )
-            save_relay_mapping(logged.message_id, user.id)
-        else:
-            logged = await context.bot.send_message(
-                chat_id=get_pm_log_channel(),
-                text=header + user_chat[:500],
-            )
-            save_relay_mapping(logged.message_id, user.id)
-            copied = await context.bot.copy_message(
-                chat_id=get_pm_log_channel(),
-                from_chat_id=message.chat_id,
-                message_id=message.message_id,
-            )
-            save_relay_mapping(copied.message_id, user.id)
-    except Exception as exc:
-        log.exception("Could not log private message to PM log channel (%s)", type(exc).__name__)
-
 
 async def pm_log_channel_reply(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Send an owner's reply to a logged PM message back to its original user."""
@@ -2250,27 +2260,34 @@ async def delbroadcast_command(update: Update, context: ContextTypes.DEFAULT_TYP
     )
 
 
-async def track_group(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Remember groups where the bot is present and receives an update."""
-    message = update.effective_message
-    chat = update.effective_chat
-    if not chat or chat.type not in ("group", "supergroup"):
-        return
+def _save_group_for_stats(chat_id, chat_title):
     try:
         with db_connect() as conn:
             if hasattr(conn, "groups"):
+                now = datetime.utcnow()
                 conn.groups.update_one(
-                    {"chat_id": int(chat.id)},
+                    {"chat_id": int(chat_id)},
                     {"$set": {
-                        "chat_id": int(chat.id),
-                        "title": chat.title or "Unknown",
-                        "updated_at": datetime.utcnow(),
-                    }, "$setOnInsert": {"added_at": datetime.utcnow()}},
+                        "chat_id": int(chat_id),
+                        "title": chat_title or "Unknown",
+                        "updated_at": now,
+                    }, "$setOnInsert": {"added_at": now}},
                     upsert=True,
                 )
     except Exception:
-        log.exception("Could not save group for stats: chat_id=%s", chat.id)
+        log.exception("Could not save group for stats: chat_id=%s", chat_id)
 
+
+async def track_group(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Queue group stats persistence outside the Telegram update handler."""
+    chat = update.effective_chat
+    if not chat or chat.type not in ("group", "supergroup"):
+        return
+    context.application.create_task(
+        asyncio.to_thread(_save_group_for_stats, chat.id, chat.title),
+        update=update,
+        name="group-stats-save",
+    )
 
 async def track_bot_membership(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Add/remove a group from stats when Telegram reports bot membership changes."""
@@ -2563,7 +2580,6 @@ async def process_movie_query(message, query, context):
 
 async def private_reply(update: Update, context: ContextTypes.DEFAULT_TYPE):
     message = update.effective_message
-    save_broadcast_user(update)
     if not message or not message.text:
         return
 
