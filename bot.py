@@ -71,7 +71,9 @@ async def _apply_message_reaction(bot, chat_id, message_id):
 async def react_to_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Schedule reactions in the background so replies never wait for Telegram's reaction API."""
     message = update.effective_message
-    if not message or (message.text and message.text.startswith("/")):
+    command = (message.text or "").split(maxsplit=1)[0].split("@", 1)[0].lower() if message else ""
+    # Keep /start reactive while skipping other slash commands for faster command replies.
+    if not message or (message.text and message.text.startswith("/") and command != "/start"):
         return
     context.application.create_task(
         _apply_message_reaction(context.bot, message.chat_id, message.message_id),
