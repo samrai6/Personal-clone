@@ -1015,8 +1015,9 @@ async def find_title(query):
     year_match = re.search(r"\b((?:19|20)\d{2})\b", query)
     requested_year = year_match.group(1) if year_match else None
     found = []
-    for kind, endpoint in (("movie", "/search/movie"), ("tv", "/search/tv")):
+    async def search_kind(kind, endpoint):
         data = await tmdb_get(endpoint, {"query": search_title, "include_adult": "false", "page": 1})
+        results = []
         for item in data.get("results", [])[:20]:
             name = item.get("title") if kind == "movie" else item.get("name")
             if not name:
@@ -1024,7 +1025,15 @@ async def find_title(query):
             ratio = title_similarity(search_title, name)
             date = item.get("release_date") if kind == "movie" else item.get("first_air_date")
             year_match_score = 1 if requested_year and date and date[:4] == requested_year else 0
-            found.append((ratio, year_match_score, kind, item))
+            results.append((ratio, year_match_score, kind, item))
+        return results
+
+    movie_results, tv_results = await asyncio.gather(
+        search_kind("movie", "/search/movie"),
+        search_kind("tv", "/search/tv"),
+    )
+    found.extend(movie_results)
+    found.extend(tv_results)
     if not found:
         return None
     found.sort(key=lambda row: (row[0], row[1], float(row[3].get("popularity") or 0)), reverse=True)
@@ -1440,7 +1449,7 @@ async def show_movie(message, query, group_check=False, confirmed=False):
 
     # User-managed Telegram Movie Database is checked before online APIs.
     try:
-        saved = find_saved_movie(query)
+        saved = await asyncio.to_thread(find_saved_movie, query)
         if saved:
             bot = message.get_bot()
             # Re-send the saved poster and make every user-provided caption line bold.
@@ -1502,8 +1511,10 @@ async def show_movie(message, query, group_check=False, confirmed=False):
         clean_title = re.sub(r"[^a-z0-9]+", "", (matched_title or "").casefold())
         if clean_query and clean_query == clean_title:
             try:
-                details = await title_details(kind, item)
-                release_lines, provider_lines = await release_and_ott(kind, item["id"])
+                details, (release_lines, provider_lines) = await asyncio.gather(
+                    title_details(kind, item),
+                    release_and_ott(kind, item["id"]),
+                )
                 release_lines = apply_saved_theatrical_date(release_lines, saved)
                 provider_lines = await apply_tavily_ott_date(details, provider_lines)
                 provider_lines = apply_saved_ott_info(provider_lines, saved)
@@ -1518,7 +1529,7 @@ async def show_movie(message, query, group_check=False, confirmed=False):
         except Exception as exc:
             log.warning("IMDb fallback unavailable (%s)", type(exc).__name__)
         if details is None:
-            return await show_title_suggestions(message, query)
+            return False
         release_lines = apply_saved_theatrical_date([f"Release Date: {details['date']}"], saved)
         provider_lines = await apply_tavily_ott_date(details, [
             "India OTT Platform: Not Available from IMDb",
@@ -2553,25 +2564,18 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def process_movie_query(message, query, context):
-    """Show exact movie details first, followed by the matching title suggestions."""
+    """Deliver the primary movie result first; build the broader suggestions afterwards."""
     pending_key = f"movie_suggestions:{message.chat_id}"
+
+    # The direct title search is much smaller than the full suggestions catalogue.
+    # Do it first so MongoDB catalogue scans and typo-variant searches cannot delay the result.
+    movie_found = await show_movie(message, query, confirmed=True)
+
+    # Suggestions are supplementary: load them only after the movie result has been sent.
     matches = await find_matching_titles(query)
     if not matches:
         context.user_data.pop(pending_key, None)
-        return False
-
-    query_key = normalize_movie_key(clean_search_title(query))
-    exact_match = next(
-        (
-            title for title in matches
-            if normalize_movie_key(clean_search_title(title)) == query_key
-        ),
-        None,
-    )
-
-    # Exact match: poster/details/download first, then the suggestions list.
-    if exact_match:
-        await show_movie(message, exact_match, confirmed=True)
+        return bool(movie_found)
 
     context.user_data[pending_key] = matches
     await show_title_suggestions(message, query, matches=matches)
