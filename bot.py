@@ -2726,22 +2726,38 @@ async def group_check(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def group_suggestion_list_save(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Save multi-line title/year lists posted in groups into the suggestion database."""
     message = update.effective_message
-    if not message or not message.text or "\n" not in message.text:
+    if not message or not message.text or "\\n" not in message.text:
         return
     try:
         saved_count = save_suggestion_post(message)
         if saved_count:
             log.info(
                 "Group suggestion titles saved: count=%s chat=%s message=%s",
-              async def health_check(reader, writer):
+                saved_count, message.chat_id, message.message_id,
+            )
+            await reply_text_auto(
+                message,
+                f"✅ {saved_count} Movie names Suggestion Databaseಗೆ save ಆಗಿವೆ.",
+                reply_to_message_id=message.message_id,
+            )
+        else:
+            log.info(
+                "No title/year entries found in group list: chat=%s message=%s",
+                message.chat_id, message.message_id,
+            )
+    except Exception:
+        log.exception("Could not save group suggestion list")
+
+
+async def health_check(reader, writer):
     try:
-        await reader.readuntil(b"\r\n\r\n")
+        await reader.readuntil(b"\\r\\n\\r\\n")
         body = b"Personal-clone Telegram bot is running"
         response = (
-            b"HTTP/1.1 200 OK\r\n"
-            b"Content-Type: text/plain; charset=utf-8\r\n"
-            + f"Content-Length: {len(body)}\r\n".encode()
-            + b"Connection: close\r\n\r\n"
+            b"HTTP/1.1 200 OK\\r\\n"
+            b"Content-Type: text/plain; charset=utf-8\\r\\n"
+            + f"Content-Length: {len(body)}\\r\\n".encode()
+            + b"Connection: close\\r\\n\\r\\n"
             + body
         )
         writer.write(response)
