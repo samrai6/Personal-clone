@@ -883,6 +883,21 @@ async def get_http_client():
 
 async def close_http_client(app):
     global _HTTP_CLIENT
+
+    # Stop the optional Render health server cleanly before the event loop exits.
+    health_server = app.bot_data.pop("health_server", None)
+    if health_server is not None:
+        health_server.close()
+        await health_server.wait_closed()
+
+    health_task = app.bot_data.pop("health_server_task", None)
+    if health_task is not None and not health_task.done():
+        health_task.cancel()
+        try:
+            await health_task
+        except asyncio.CancelledError:
+            pass
+
     if _HTTP_CLIENT is not None and not _HTTP_CLIENT.is_closed:
         await _HTTP_CLIENT.aclose()
     _HTTP_CLIENT = None
@@ -2718,22 +2733,31 @@ async def group_suggestion_list_save(update: Update, context: ContextTypes.DEFAU
         if saved_count:
             log.info(
                 "Group suggestion titles saved: count=%s chat=%s message=%s",
-                saved_count, message.chat_id, message.message_id,
-            )
-            await reply_text_auto(
-                message,
-                f"✅ {saved_count} Movie names Suggestion Databaseಗೆ save ಆಗಿವೆ.",
-                reply_to_message_id=message.message_id,
-            )
-        else:
-            log.info("No title/year entries found in group list: chat=%s message=%s", message.chat_id, message.message_id)
-    except Exception:
-        log.exception("Could not save group suggestion list")
-
-
-async def health_check(reader, writer):
+              async def health_check(reader, writer):
     try:
-        await reader.readuntil(b"\r\n\r\n")
+        await reader.readuntil(b"\\r\\n\\r\\n")
+        body = b"Personal-clone Telegram bot is running"
+        response = (
+            b"HTTP/1.1 200 OK\\r\\n"
+            b"Content-Type: text/plain; charset=utf-8\\r\\n"
+            + f"Content-Length: {len(body)}\\r\\n".encode()
+            + b"Connection: close\\r\\n\\r\\n"
+            + body
+        )
+        writer.write(response)
+        await writer.drain()
+    except (asyncio.IncompleteReadError, ConnectionError, BrokenPipeError):
+        # Render health probes may disconnect before sending a complete HTTP request.
+        # This is a normal client disconnect, not an application failure.
+        pass
+    except Exception:
+        log.exception("Health check failed")
+    finally:
+        writer.close()
+        try:
+            await writer.wait_closed()
+        except (ConnectionError, BrokenPipeError):
+            pass
         body = b"Personal-clone Telegram bot is running"
         response = (
             b"HTTP/1.1 200 OK\r\n"
