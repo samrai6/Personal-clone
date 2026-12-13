@@ -2735,13 +2735,13 @@ async def group_suggestion_list_save(update: Update, context: ContextTypes.DEFAU
                 "Group suggestion titles saved: count=%s chat=%s message=%s",
               async def health_check(reader, writer):
     try:
-        await reader.readuntil(b"\\r\\n\\r\\n")
+        await reader.readuntil(b"\r\n\r\n")
         body = b"Personal-clone Telegram bot is running"
         response = (
-            b"HTTP/1.1 200 OK\\r\\n"
-            b"Content-Type: text/plain; charset=utf-8\\r\\n"
-            + f"Content-Length: {len(body)}\\r\\n".encode()
-            + b"Connection: close\\r\\n\\r\\n"
+            b"HTTP/1.1 200 OK\r\n"
+            b"Content-Type: text/plain; charset=utf-8\r\n"
+            + f"Content-Length: {len(body)}\r\n".encode()
+            + b"Connection: close\r\n\r\n"
             + body
         )
         writer.write(response)
@@ -2758,21 +2758,6 @@ async def group_suggestion_list_save(update: Update, context: ContextTypes.DEFAU
             await writer.wait_closed()
         except (ConnectionError, BrokenPipeError):
             pass
-        body = b"Personal-clone Telegram bot is running"
-        response = (
-            b"HTTP/1.1 200 OK\r\n"
-            b"Content-Type: text/plain; charset=utf-8\r\n"
-            + f"Content-Length: {len(body)}\r\n".encode()
-            + b"Connection: close\r\n\r\n"
-            + body
-        )
-        writer.write(response)
-        await writer.drain()
-    except Exception:
-        log.exception("Health check failed")
-    finally:
-        writer.close()
-        await writer.wait_closed()
 
 
 async def start_health_server(app):
