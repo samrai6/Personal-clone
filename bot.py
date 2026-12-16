@@ -2536,6 +2536,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     is_owner = bool(update.effective_user and update.effective_user.id == OWNER_ID)
     await reply_text_auto(
         message,
+        "<b>Hi SKR! I'm alive sir 🤓</b>\n\n"
         "<b>🎬 PERSONAL MOVIE BOT</b>\n\n"
         "<b>ನಿಮಗೆ ಯಾವುದೇ Movie ಬೇಕಿದ್ದರೂ ನಮಗೆ Message ಮಾಡಿ. ಅಥವಾ ಯಾವುದೇ ನನ್ನ ಚಾನಲ್ "
         "Doubts / ಸಮಸ್ಯೆಗಳಿದ್ದರೂ ಮುಕ್ತವಾಗಿ ಕೇಳಿ.</b>\n\n"
