@@ -71,9 +71,16 @@ async def _apply_message_reaction(bot, chat_id, message_id):
 async def react_to_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Schedule reactions in the background so replies never wait for Telegram's reaction API."""
     message = update.effective_message
-    command = (message.text or "").split(maxsplit=1)[0].split("@", 1)[0].lower() if message else ""
+    if not message:
+        return
+
+    # Text messages use .text; media messages may carry their text in .caption.
+    message_text = (message.text or message.caption or "").strip()
+    first_token = message_text.split(maxsplit=1)[0] if message_text else ""
+    command = first_token.split("@", 1)[0].lower()
+
     # Keep /start reactive while skipping other slash commands for faster command replies.
-    if not message or (message.text and message.text.startswith("/") and command != "/start"):
+    if message_text.startswith("/") and command != "/start":
         return
     context.application.create_task(
         _apply_message_reaction(context.bot, message.chat_id, message.message_id),
@@ -846,17 +853,26 @@ def auto_delete_delay(chat_type):
     return 600 if chat_type == "private" else 60
 
 
+AUTO_DELETE_TASKS = set()
+
+
 async def delete_later(bot, chat_id, message_id, delay):
-    await asyncio.sleep(delay)
     try:
+        await asyncio.sleep(delay)
         await bot.delete_message(chat_id=chat_id, message_id=message_id)
+    except asyncio.CancelledError:
+        # Expected during a Render restart or graceful application shutdown.
+        raise
     except Exception as exc:
         log.info("Auto-delete skipped (%s)", type(exc).__name__)
 
 
 def schedule_auto_delete(message, bot):
     delay = auto_delete_delay(message.chat.type)
-    asyncio.create_task(delete_later(bot, message.chat_id, message.message_id, delay))
+    task = asyncio.create_task(delete_later(bot, message.chat_id, message.message_id, delay))
+    AUTO_DELETE_TASKS.add(task)
+    task.add_done_callback(AUTO_DELETE_TASKS.discard)
+    return task
 
 
 async def reply_text_auto(message, *args, **kwargs):
@@ -883,6 +899,14 @@ async def get_http_client():
 
 async def close_http_client(app):
     global _HTTP_CLIENT
+
+    # Cancel and await scheduled auto-delete jobs to avoid pending-task warnings.
+    pending_auto_deletes = list(AUTO_DELETE_TASKS)
+    for task in pending_auto_deletes:
+        task.cancel()
+    if pending_auto_deletes:
+        await asyncio.gather(*pending_auto_deletes, return_exceptions=True)
+    AUTO_DELETE_TASKS.clear()
 
     # Stop the optional Render health server cleanly before the event loop exits.
     health_server = app.bot_data.pop("health_server", None)
@@ -2826,6 +2850,11 @@ async def live_forward_channel_post(update: Update, context: ContextTypes.DEFAUL
         )
 
 
+async def application_error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
+    """Log update-processing failures without leaving them unhandled."""
+    log.error("Unhandled Telegram update exception", exc_info=context.error)
+
+
 async def startup_notify(app):
     await start_health_server(app)
     try:
@@ -2845,6 +2874,7 @@ def main():
     if missing:
         raise SystemExit("Missing configuration: " + ", ".join(missing))
     app = ApplicationBuilder().token(TOKEN).post_init(startup_notify).post_shutdown(close_http_client).build()
+    app.add_error_handler(application_error_handler)
     # React to every new PM, group/supergroup message and channel post.
     # Keep these in a separate early handler group so later bot handlers still run.
     app.add_handler(MessageHandler(filters.UpdateType.CHANNEL_POST, live_forward_channel_post), group=-4)
