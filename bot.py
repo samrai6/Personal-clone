@@ -2576,7 +2576,7 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     action = query.data.split(":", 1)[1]
 
     if action == "qr":
-        qr_data = base64.b64decode(Path(__file__).with_name("payment_qr.b64").read_text().strip())
+        qr_data = Path(__file__).with_name("payment_qr.png").read_bytes()
         qr_file = io.BytesIO(qr_data)
         qr_file.name = "payment_qr.png"
         await context.bot.send_photo(
