@@ -2584,7 +2584,7 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 caption=(
                     "<b>💳 PAYMENT QR CODE | ಪೇಮೆಂಟ್ QR ಕೋಡ್</b>\n\n"
                     "Scan the QR code to pay. – ಪಾವತಿಸಲು QR ಕೋಡ್ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ.\n"
-                    "<b>UPI ID:</b> <code>BHARATPE2R0P0O0L3X97363@unitype</code>\n\n"
+                    "<b>UPI ID:</b> <code>BHARATPE2L0Q0H1M2C59243@unitype</code>\n\n"
                     "After payment, send the screenshot to this bot.\n"
                     "ಪೇಮೆಂಟ್ ಮಾಡಿದ ನಂತರ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು ಈ ಬಾಟ್‌ಗೆ ಕಳುಹಿಸಿ."
                 ),
@@ -2623,7 +2623,7 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "• No Shortlink – ಶಾರ್ಟ್‌ಲಿಂಕ್ ಇರುವುದಿಲ್ಲ\n\n"
             "Validity: 30 Days – ಅವಧಿ: 30 ದಿನಗಳು\n"
             "Price: ₹30 – ಬೆಲೆ: ₹30</b>\n\n"
-            "<b>UPI ID:</b> <code>BHARATPE2R0P0O0L3X97363@unitype</code>\n\n"
+            "<b>UPI ID:</b> <code>BHARATPE2L0Q0H1M2C59243@unitype</code>\n\n"
             "<b>Click Payment QR to scan and pay. – QR ಸ್ಕ್ಯಾನ್ ಮಾಡಿ ಪಾವತಿಸಿ.\n"
             "Payment ಮಾಡಿದ ನಂತರ Screenshot ಅನ್ನು Bot‌ಗೆ ಕಳುಹಿಸಿ.\n"
             "ಪಾವತಿ ಮಾಡಿದ ನಂತರ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು ಬಾಟ್‌ಗೆ ಕಳುಹಿಸಿ.</b>"
@@ -2634,7 +2634,7 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "• Priority Movie Requests – ಮೂವಿ ರಿಕ್ವೆಸ್ಟ್‌ಗಳಿಗೆ ಮೊದಲ ಆದ್ಯತೆ\n\n"
             "Validity: 30 Days – ಅವಧಿ: 30 ದಿನಗಳು\n"
             "Price: ₹50 – ಬೆಲೆ: ₹50</b>\n\n"
-            "<b>UPI ID:</b> <code>BHARATPE2R0P0O0L3X97363@unitype</code>\n\n"
+            "<b>UPI ID:</b> <code>BHARATPE2L0Q0H1M2C59243@unitype</code>\n\n"
             "<b>Click Payment QR to scan and pay. – QR ಸ್ಕ್ಯಾನ್ ಮಾಡಿ ಪಾವತಿಸಿ.\n"
             "Payment ಮಾಡಿದ ನಂತರ Screenshot ಅನ್ನು Bot‌ಗೆ ಕಳುಹಿಸಿ.\n"
             "ಪಾವತಿ ಮಾಡಿದ ನಂತರ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು ಬಾಟ್‌ಗೆ ಕಳುಹಿಸಿ.</b>"
