@@ -817,8 +817,8 @@ def start_keyboard(is_owner=False):
 def plan_keyboard(plan):
     rows = []
     if plan in {"premium", "vip"}:
-        rows.append([InlineKeyboardButton("💳 Payment QR", callback_data="plan:qr")])
-    rows.append([InlineKeyboardButton("⬅️ Back", callback_data="plan:home", style="primary")])
+        rows.append([InlineKeyboardButton("💳 Payment QR", callback_data="plan:qr", style="primary")])
+    rows.append([InlineKeyboardButton("⬅️ Back", callback_data="plan:home", style="danger")])
     return InlineKeyboardMarkup(rows)
 
 
@@ -2591,7 +2591,7 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 ),
                 parse_mode="HTML",
                 reply_markup=InlineKeyboardMarkup([
-                    [InlineKeyboardButton("⬅️ Back", callback_data="plan:home", style="primary")]
+                    [InlineKeyboardButton("⬅️ Back", callback_data="plan:home", style="danger")]
                 ]),
             )
         return
