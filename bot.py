@@ -801,8 +801,8 @@ def source_settings_keyboard():
 def start_keyboard(is_owner=False):
     rows = [
         [
-            InlineKeyboardButton("🎬 Free Plan", callback_data="plan:free", style="primary"),
-            InlineKeyboardButton("⭐ Premium Plan", callback_data="plan:premium"),
+            InlineKeyboardButton("🎬 Free Plan", callback_data="plan:free"),
+            InlineKeyboardButton("⭐ Premium Plan", callback_data="plan:premium", style="primary"),
         ],
         [
             InlineKeyboardButton("👑 VIP Plan", callback_data="plan:vip", style="success"),
