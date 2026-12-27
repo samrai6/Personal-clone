@@ -2586,8 +2586,8 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     "<b>💳 PAYMENT QR CODE | ಪೇಮೆಂಟ್ QR ಕೋಡ್</b>\n\n"
                     "Scan the QR code to pay. – ಪಾವತಿಸಲು QR ಕೋಡ್ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ.\n"
                     "<b>UPI ID:</b> <code>BHARATPE2L0Q0H1M2C59243@unitype</code>\n\n"
-                    "After payment, send the screenshot to this bot.\n"
-                    "ಪೇಮೆಂಟ್ ಮಾಡಿದ ನಂತರ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು ಈ ಬಾಟ್‌ಗೆ ಕಳುಹಿಸಿ."
+                    "After payment, send the screenshot to this bot. The admin will verify it and activate your plan for 30 days.\n"
+                    "ಪೇಮೆಂಟ್ ಮಾಡಿದ ನಂತರ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು ಬಾಟ್‌ಗೆ ಕಳುಹಿಸಿ. ಅಡ್ಮಿನ್ ಪರಿಶೀಲಿಸಿದ ನಂತರ ನಿಮ್ಮ ಪ್ಲಾನ್ 30 ದಿನಗಳವರೆಗೆ ಆಕ್ಟಿವೇಟ್ ಆಗುತ್ತದೆ."
                 ),
                 parse_mode="HTML",
                 reply_markup=InlineKeyboardMarkup([
