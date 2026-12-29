@@ -2305,22 +2305,34 @@ async def broadcast_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     blocked_count = 0
     deleted_count = 0
     failed_count = 0
-    for user_id in user_ids:
+    delivery_records = []
+    for index, user_id in enumerate(user_ids, start=1):
         try:
-            copied = await context.bot.copy_message(
-                chat_id=user_id,
-                from_chat_id=source.chat_id,
-                message_id=source.message_id,
-            )
-            with db_connect() as conn:
-                conn.broadcast_deliveries.insert_one({
-                    "source_chat_id": int(source.chat_id),
-                    "source_message_id": int(source.message_id),
-                    "user_id": int(user_id),
-                    "delivered_message_id": int(copied.message_id),
-                    "created_at": datetime.utcnow(),
-                })
+            try:
+                copied = await context.bot.copy_message(
+                    chat_id=user_id,
+                    from_chat_id=source.chat_id,
+                    message_id=source.message_id,
+                )
+            except RetryAfter as retry_error:
+                await asyncio.sleep(float(retry_error.retry_after) + 0.5)
+                copied = await context.bot.copy_message(
+                    chat_id=user_id,
+                    from_chat_id=source.chat_id,
+                    message_id=source.message_id,
+                )
+            delivery_records.append({
+                "source_chat_id": int(source.chat_id),
+                "source_message_id": int(source.message_id),
+                "user_id": int(user_id),
+                "delivered_message_id": int(copied.message_id),
+                "created_at": datetime.utcnow(),
+            })
             sent_count += 1
+            if len(delivery_records) >= 50:
+                with db_connect() as conn:
+                    conn.broadcast_deliveries.insert_many(delivery_records, ordered=False)
+                delivery_records.clear()
         except Exception as exc:
             error_text = str(exc).casefold()
             if "blocked" in error_text and "bot" in error_text:
@@ -2333,6 +2345,22 @@ async def broadcast_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "Broadcast delivery failed: user_id=%s error=%s details=%s",
                 user_id, type(exc).__name__, str(exc)[:200],
             )
+        if index % 25 == 0:
+            try:
+                await status.edit_text(
+                    f"📢 Broadcast running...\\nProgress: {index}/{len(user_ids)}\\n"
+                    f"Success: {sent_count} | Failed: {failed_count}"
+                )
+            except Exception:
+                pass
+
+    if delivery_records:
+        try:
+            with db_connect() as conn:
+                conn.broadcast_deliveries.insert_many(delivery_records, ordered=False)
+        except Exception:
+            log.exception("Could not save final broadcast delivery batch")
+            failed_count += len(delivery_records)
 
     elapsed = int(asyncio.get_running_loop().time() - started_at)
     elapsed_text = f"{elapsed // 60}m {elapsed % 60}s"
