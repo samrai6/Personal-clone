@@ -18,7 +18,6 @@ import httpx
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update, ReactionTypeEmoji
 from telegram.ext import ApplicationBuilder, CallbackQueryHandler, ChatMemberHandler, CommandHandler, MessageHandler, ContextTypes, filters
 from telegram.error import RetryAfter
-from telegram.error import RetryAfter
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -2153,9 +2152,9 @@ async def private_non_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 chat_id=OWNER_ID,
                 photo=message.photo[-1].file_id,
                 caption=(
-                    "💳 Payment screenshot received\\n"
-                    f"User ID: {message.from_user.id}\\n"
-                    f"Plan: {pending_plan.upper()}\\n"
+                    "💳 Payment screenshot received\n"
+                    f"User ID: {message.from_user.id}\n"
+                    f"Plan: {pending_plan.upper()}\n"
                     "Verify payment manually, then activate access in the separate file bot."
                 ),
             )
@@ -2348,7 +2347,7 @@ async def broadcast_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if index % 25 == 0:
             try:
                 await status.edit_text(
-                    f"📢 Broadcast running...\\nProgress: {index}/{len(user_ids)}\\n"
+                    f"📢 Broadcast running...\nProgress: {index}/{len(user_ids)}\n"
                     f"Success: {sent_count} | Failed: {failed_count}"
                 )
             except Exception:
