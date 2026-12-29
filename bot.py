@@ -1260,7 +1260,6 @@ def movie_search_queries(query):
 
 def _load_local_title_suggestions(add_match, requested_key):
     """Read local title collections off the event loop, preserving provider ranking."""
-try:
     with db_connect() as conn:
         if hasattr(conn, "movies"):
             for saved in conn.movies.find({}, {"title": 1, "title_base": 1, "year": 1, "caption": 1}):
@@ -1272,7 +1271,7 @@ try:
                     saved_title = re.sub(r"<[^>]+>", "", saved_title).strip()
                 saved_year = str(saved.get("year") or "")
                 if not saved_year:
-                    year_match = re.search(r"\b((?:19|20)\d{2})\b", saved_title)
+                    year_match = re.search(r"\\b((?:19|20)\\d{2})\\b", saved_title)
                     saved_year = year_match.group(1) if year_match else ""
                 saved_key = str(saved.get("title_base") or normalize_movie_key(clean_search_title(saved_title)))
                 add_match(
@@ -1287,7 +1286,6 @@ try:
                 if str(item.get("source") or "").lower() in {"wikidata", "tavily", "internet"}:
                     continue
                 add_match(item.get("title"), item.get("year"), source_rank=2)
-except Exception as exc:
 
 
 async def find_matching_titles(query):
