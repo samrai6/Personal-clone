@@ -2611,11 +2611,11 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if action == "home":
         is_owner = query.from_user.id == OWNER_ID
         home_text = (
-            "<b>🎬 PERSONAL MOVIE BOT</b>\\n"
-            "<b>Your movie search starts here</b>\\n\\n"
-            "<b>ಯಾವುದೇ Movie ಬೇಕಿದ್ದರೂ ಅದರ ಹೆಸರನ್ನು ಇಲ್ಲಿ ಕಳುಹಿಸಿ.</b>\\n"
-            "<b>ಚಾನಲ್‌ಗೆ ಸಂಬಂಧಿಸಿದ Doubts ಅಥವಾ ಸಮಸ್ಯೆಗಳಿದ್ದರೂ ಕೇಳಬಹುದು.</b>\\n\\n"
-            "<b>ನಿಮ್ಮ Movie ಹುಡುಕಾಟಕ್ಕೆ ನಾವು ಸಿದ್ಧ! ❤️</b>\\n\\n"
+            "<b>🎬 PERSONAL MOVIE BOT</b>\n"
+            "<b>Your movie search starts here</b>\n\n"
+            "<b>ಯಾವುದೇ Movie ಬೇಕಿದ್ದರೂ ಅದರ ಹೆಸರನ್ನು ಇಲ್ಲಿ ಕಳುಹಿಸಿ.</b>\n"
+            "<b>ಚಾನಲ್‌ಗೆ ಸಂಬಂಧಿಸಿದ Doubts ಅಥವಾ ಸಮಸ್ಯೆಗಳಿದ್ದರೂ ಕೇಳಬಹುದು.</b>\n\n"
+            "<b>ನಿಮ್ಮ Movie ಹುಡುಕಾಟಕ್ಕೆ ನಾವು ಸಿದ್ಧ! ❤️</b>\n\n"
             "<b>Powered by @AirbrotherBot</b>"
         )
         home_markup = start_keyboard(is_owner=is_owner)
@@ -2650,7 +2650,6 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 )
         except Exception:
             log.exception("Could not restore the main menu in the existing message")
-            await query.answer("Menu update ಆಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.", show_alert=True)
             return
 
         context.user_data.pop("plan_menu_message_id", None)
