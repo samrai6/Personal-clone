@@ -2577,6 +2577,9 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     action = query.data.split(":", 1)[1]
 
     if action == "qr":
+        # Keep the plan message ID so Back can restore that exact message.
+        context.user_data["plan_menu_message_id"] = query.message.message_id
+        context.user_data["plan_menu_chat_id"] = query.message.chat_id
         qr_data = Path(__file__).with_name("payment_qr.png").read_bytes()
         qr_file = io.BytesIO(qr_data)
         qr_file.name = "payment_qr.png"
@@ -2608,26 +2611,50 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if action == "home":
         is_owner = query.from_user.id == OWNER_ID
         home_text = (
-            "<b>🎬 PERSONAL MOVIE BOT</b>\n"
-            "<b>Your movie search starts here</b>\n\n"
-            "<b>ಯಾವುದೇ Movie ಬೇಕಿದ್ದರೂ ಅದರ ಹೆಸರನ್ನು ಇಲ್ಲಿ ಕಳುಹಿಸಿ.</b>\n"
-            "<b>ಚಾನಲ್‌ಗೆ ಸಂಬಂಧಿಸಿದ Doubts ಅಥವಾ ಸಮಸ್ಯೆಗಳಿದ್ದರೂ ಕೇಳಬಹುದು.</b>\n\n"
-            "<b>ನಿಮ್ಮ Movie ಹುಡುಕಾಟಕ್ಕೆ ನಾವು ಸಿದ್ಧ! ❤️</b>\n\n"
+            "<b>🎬 PERSONAL MOVIE BOT</b>\\n"
+            "<b>Your movie search starts here</b>\\n\\n"
+            "<b>ಯಾವುದೇ Movie ಬೇಕಿದ್ದರೂ ಅದರ ಹೆಸರನ್ನು ಇಲ್ಲಿ ಕಳುಹಿಸಿ.</b>\\n"
+            "<b>ಚಾನಲ್‌ಗೆ ಸಂಬಂಧಿಸಿದ Doubts ಅಥವಾ ಸಮಸ್ಯೆಗಳಿದ್ದರೂ ಕೇಳಬಹುದು.</b>\\n\\n"
+            "<b>ನಿಮ್ಮ Movie ಹುಡುಕಾಟಕ್ಕೆ ನಾವು ಸಿದ್ಧ! ❤️</b>\\n\\n"
             "<b>Powered by @AirbrotherBot</b>"
         )
         home_markup = start_keyboard(is_owner=is_owner)
-        # Return to the menu in a fresh message so text/photo caption edit
-        # restrictions cannot break the Back button.
+        original_message_id = context.user_data.get("plan_menu_message_id")
+        original_chat_id = context.user_data.get("plan_menu_chat_id")
+
         try:
-            await query.message.delete()
-        except Exception as exc:
-            log.info("Back-to-menu could not delete the previous message (%s)", type(exc).__name__)
-        await context.bot.send_message(
-            chat_id=query.message.chat_id,
-            text=home_text,
-            parse_mode="HTML",
-            reply_markup=home_markup,
-        )
+            # If Back was pressed on the QR photo, remove that photo and
+            # restore the original plan message as the main menu.
+            if (
+                query.message.photo
+                and original_message_id
+                and original_chat_id == query.message.chat_id
+            ):
+                try:
+                    await query.message.delete()
+                except Exception as exc:
+                    log.info("Could not delete QR photo message (%s)", type(exc).__name__)
+                await context.bot.edit_message_text(
+                    chat_id=original_chat_id,
+                    message_id=original_message_id,
+                    text=home_text,
+                    parse_mode="HTML",
+                    reply_markup=home_markup,
+                )
+            else:
+                # Plan details are text messages, so edit them in place.
+                await query.edit_message_text(
+                    home_text,
+                    parse_mode="HTML",
+                    reply_markup=home_markup,
+                )
+        except Exception:
+            log.exception("Could not restore the main menu in the existing message")
+            await query.answer("Menu update ಆಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.", show_alert=True)
+            return
+
+        context.user_data.pop("plan_menu_message_id", None)
+        context.user_data.pop("plan_menu_chat_id", None)
         return
 
     plans = {
