@@ -793,32 +793,32 @@ def get_relay_user(source_message_id):
 
 def source_settings_keyboard():
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("➕ Set Source" if not get_source_channel() else "🔄 Change Source", callback_data="fs:set")],
-        [InlineKeyboardButton("🗑 Remove Source", callback_data="fs:remove")],
+        [InlineKeyboardButton("➕ Set Source" if not get_source_channel() else "🔄 Change Source", callback_data="fs:set", style="primary")],
+        [InlineKeyboardButton("🗑 Remove Source", callback_data="fs:remove", style="danger")],
     ])
 
 
 def start_keyboard(is_owner=False):
     rows = [
         [
-            InlineKeyboardButton("🎬 Free Plan", callback_data="plan:free"),
-            InlineKeyboardButton("⭐ Premium Plan", callback_data="plan:premium", style="primary"),
+            InlineKeyboardButton("🎬 Free Plan", callback_data="plan:free", style="primary"),
+            InlineKeyboardButton("⭐ Premium Plan", callback_data="plan:premium", style="success"),
         ],
         [
-            InlineKeyboardButton("👑 VIP Plan", callback_data="plan:vip", style="success"),
-            InlineKeyboardButton("📢 UPDATES", url="https://t.me/SKR_updates", style="danger"),
+            InlineKeyboardButton("👑 VIP Plan", callback_data="plan:vip", style="danger"),
+            InlineKeyboardButton("📢 Join Updates", url="https://t.me/SKR_updates", style="primary"),
         ],
     ]
     if is_owner:
-        rows.append([InlineKeyboardButton("⚙️ Source & Dumps Settings", callback_data="sd:open")])
+        rows.append([InlineKeyboardButton("⚙️ Source & Dumps Settings", callback_data="sd:open", style="primary")])
     return InlineKeyboardMarkup(rows)
 
 
 def plan_keyboard(plan):
     rows = []
     if plan in {"premium", "vip"}:
-        rows.append([InlineKeyboardButton("💳 Payment QR", callback_data="plan:qr", style="primary")])
-    rows.append([InlineKeyboardButton("⬅️ Back", callback_data="plan:home", style="danger")])
+        rows.append([InlineKeyboardButton("💳 Pay via QR", callback_data="plan:qr", style="success")])
+    rows.append([InlineKeyboardButton("🔙 Back to Menu", callback_data="plan:home", style="danger")])
     return InlineKeyboardMarkup(rows)
 
 
@@ -828,24 +828,24 @@ def source_dump_settings_keyboard():
     rows = [
         [InlineKeyboardButton(
             "➕ Set Source Channel" if not source_id else "🔄 Change Source Channel",
-            callback_data="sd:set_source",
+            callback_data="sd:set_source", style="primary",
         )],
-        [InlineKeyboardButton("➕ Add Dump Channel", callback_data="sd:add_dump")],
+        [InlineKeyboardButton("➕ Add Dump Channel", callback_data="sd:add_dump", style="success")],
     ]
     if source_id:
-        rows.append([InlineKeyboardButton("🗑 Remove Source Channel", callback_data="sd:remove_source")])
+        rows.append([InlineKeyboardButton("🗑 Remove Source Channel", callback_data="sd:remove_source", style="danger")])
     if dumps:
-        rows.append([InlineKeyboardButton(f"📋 View / Remove Dumps ({len(dumps)})", callback_data="sd:list_dumps")])
-    rows.append([InlineKeyboardButton("🔄 Refresh", callback_data="sd:open")])
+        rows.append([InlineKeyboardButton(f"📋 View / Remove Dumps ({len(dumps)})", callback_data="sd:list_dumps", style="primary")])
+    rows.append([InlineKeyboardButton("🔄 Refresh", callback_data="sd:open", style="primary")])
     return InlineKeyboardMarkup(rows)
 
 
 def dump_channels_keyboard():
     rows = [
-        [InlineKeyboardButton(f"🗑 Remove {channel_id}", callback_data=f"sd:remove_dump:{channel_id}")]
+        [InlineKeyboardButton(f"🗑 Remove {channel_id}", callback_data=f"sd:remove_dump:{channel_id}", style="danger")]
         for channel_id in get_dump_channels()
     ]
-    rows.append([InlineKeyboardButton("⬅️ Back", callback_data="sd:open")])
+    rows.append([InlineKeyboardButton("🔙 Back to Settings", callback_data="sd:open", style="danger")])
     return InlineKeyboardMarkup(rows)
 
 
@@ -2560,11 +2560,12 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     is_owner = bool(update.effective_user and update.effective_user.id == OWNER_ID)
     await reply_text_auto(
         message,
-        "<b>🎬 PERSONAL MOVIE BOT</b>\n\n"
-        "<b>ನಿಮಗೆ ಯಾವುದೇ Movie ಬೇಕಿದ್ದರೂ ನಮಗೆ Message ಮಾಡಿ. ಅಥವಾ ಯಾವುದೇ ನನ್ನ ಚಾನಲ್ "
-        "Doubts / ಸಮಸ್ಯೆಗಳಿದ್ದರೂ ಮುಕ್ತವಾಗಿ ಕೇಳಿ.</b>\n\n"
-        "<b>ನಿಮಗೆ ಮೂವೀಸ್ ಕೊಡಲು ನಾವು ಯಾವಾಗಲೂ ಸಿದ್ಧರಿದ್ದೇವೆ! 😊</b>\n\n"
-        "<b>@AirbrotherBot ❤️</b>",
+        "<b>🎬 PERSONAL MOVIE BOT</b>\n"
+        "<i>Your movie search starts here</i>\n\n"
+        "ಯಾವುದೇ Movie ಬೇಕಿದ್ದರೂ ಅದರ ಹೆಸರನ್ನು ಇಲ್ಲಿ ಕಳುಹಿಸಿ.\n"
+        "ಚಾನಲ್‌ಗೆ ಸಂಬಂಧಿಸಿದ Doubts ಅಥವಾ ಸಮಸ್ಯೆಗಳಿದ್ದರೂ ಕೇಳಬಹುದು.\n\n"
+        "<b>ನಿಮ್ಮ Movie ಹುಡುಕಾಟಕ್ಕೆ ನಾವು ಸಿದ್ಧ! ❤️</b>\n\n"
+        "<b>Powered by @AirbrotherBot</b>",
         parse_mode="HTML",
         reply_markup=start_keyboard(is_owner=is_owner),
     )
@@ -2591,7 +2592,7 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 ),
                 parse_mode="HTML",
                 reply_markup=InlineKeyboardMarkup([
-                    [InlineKeyboardButton("⬅️ Back", callback_data="plan:home", style="danger")]
+                    [InlineKeyboardButton("🔙 Back to Menu", callback_data="plan:home", style="danger")]
                 ]),
             )
         return
@@ -2599,11 +2600,12 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if action == "home":
         is_owner = query.from_user.id == OWNER_ID
         await query.edit_message_text(
-            "<b>🎬 PERSONAL MOVIE BOT</b>\n\n"
-            "<b>ನಿಮಗೆ ಯಾವುದೇ Movie ಬೇಕಿದ್ದರೂ ನಮಗೆ Message ಮಾಡಿ. ಅಥವಾ ಯಾವುದೇ ನನ್ನ ಚಾನಲ್ "
-            "Doubts / ಸಮಸ್ಯೆಗಳಿದ್ದರೂ ಮುಕ್ತವಾಗಿ ಕೇಳಿ.</b>\n\n"
-            "<b>ನಿಮಗೆ ಮೂವೀಸ್ ಕೊಡಲು ನಾವು ಯಾವಾಗಲೂ ಸಿದ್ಧರಿದ್ದೇವೆ! 😊</b>\n\n"
-            "<b>@AirbrotherBot ❤️</b>",
+            "<b>🎬 PERSONAL MOVIE BOT</b>\n"
+        "<i>Your movie search starts here</i>\n\n"
+        "ಯಾವುದೇ Movie ಬೇಕಿದ್ದರೂ ಅದರ ಹೆಸರನ್ನು ಇಲ್ಲಿ ಕಳುಹಿಸಿ.\n"
+        "ಚಾನಲ್‌ಗೆ ಸಂಬಂಧಿಸಿದ Doubts ಅಥವಾ ಸಮಸ್ಯೆಗಳಿದ್ದರೂ ಕೇಳಬಹುದು.\n\n"
+        "<b>ನಿಮ್ಮ Movie ಹುಡುಕಾಟಕ್ಕೆ ನಾವು ಸಿದ್ಧ! ❤️</b>\n\n"
+        "<b>Powered by @AirbrotherBot</b>",
             parse_mode="HTML",
             reply_markup=start_keyboard(is_owner=is_owner),
         )
@@ -2611,34 +2613,36 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     plans = {
         "free": (
-            "<b>🎬 FREE PLAN | ಉಚಿತ ಪ್ಲಾನ್</b>\n\n"
-            "<b>• Movie Search – ಸಿನಿಮಾ ಹುಡುಕಾಟ\n"
+            "<b>🎬 FREE PLAN | ಉಚಿತ ಪ್ಲಾನ್</b>\n"
+            "<i>Essential movie features</i>\n\n"
+            "<b>INCLUDED FEATURES</b>\n"
+            "• Movie Search – ಸಿನಿಮಾ ಹುಡುಕಾಟ\n"
             "• Movie Suggestions – ಸಿನಿಮಾ ಸಲಹೆಗಳು\n"
             "• Movie Details – ಸಿನಿಮಾ ವಿವರಗಳು\n"
             "• Existing Shortlink Download Service – ಈಗಿರುವ ಶಾರ್ಟ್‌ಲಿಂಕ್ ಡೌನ್‌ಲೋಡ್ ಸೇವೆ\n\n"
-            "Price: FREE – ಬೆಲೆ: ಉಚಿತ</b>"
+            "<b>PRICE: FREE</b> – ಬೆಲೆ: ಉಚಿತ"
         ),
         "premium": (
-            "<b>⭐ PREMIUM PLAN | ಪ್ರೀಮಿಯಂ ಪ್ಲಾನ್</b>\n\n"
-            "<b>• Direct Files From Bot – ಬಾಟ್‌ನಿಂದ ನೇರವಾಗಿ ಫೈಲ್ಸ್\n"
+            "<b>⭐ PREMIUM PLAN | ಪ್ರೀಮಿಯಂ ಪ್ಲಾನ್</b>\n"
+            "<i>Direct access with no shortlinks</i>\n\n"
+            "<b>INCLUDED FEATURES</b>\n"
+            "• Direct Files From Bot – ಬಾಟ್‌ನಿಂದ ನೇರವಾಗಿ ಫೈಲ್ಸ್\n"
             "• No Shortlink – ಶಾರ್ಟ್‌ಲಿಂಕ್ ಇರುವುದಿಲ್ಲ\n\n"
-            "Validity: 30 Days – ಅವಧಿ: 30 ದಿನಗಳು\n"
-            "Price: ₹30 – ಬೆಲೆ: ₹30</b>\n\n"
+            "<b>VALIDITY:</b> 30 Days – 30 ದಿನಗಳು\n"
+            "<b>PRICE:</b> ₹30\n\n"
             "<b>UPI ID:</b> <code>BHARATPE2L0Q0H1M2C59243@unitype</code>\n\n"
-            "<b>Click Payment QR to scan and pay. – QR ಸ್ಕ್ಯಾನ್ ಮಾಡಿ ಪಾವತಿಸಿ.\n"
-            "Payment ಮಾಡಿದ ನಂತರ Screenshot ಅನ್ನು Bot‌ಗೆ ಕಳುಹಿಸಿ.\n"
-            "ಪಾವತಿ ಮಾಡಿದ ನಂತರ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು ಬಾಟ್‌ಗೆ ಕಳುಹಿಸಿ.</b>"
+            "ಕೆಳಗಿನ <b>Pay via QR</b> ಬಟನ್ ಒತ್ತಿ ಪಾವತಿಸಿ. ಪಾವತಿ ಮಾಡಿದ ನಂತರ Screenshot ಅನ್ನು Bot‌ಗೆ ಕಳುಹಿಸಿ."
         ),
         "vip": (
-            "<b>👑 VIP PLAN | ವಿಐಪಿ ಪ್ಲಾನ್</b>\n\n"
-            "<b>• Direct Files From Admin – ಅಡ್ಮಿನ್‌ನಿಂದ ನೇರವಾಗಿ ಫೈಲ್ಸ್\n"
+            "<b>👑 VIP PLAN | ವಿಐಪಿ ಪ್ಲಾನ್</b>\n"
+            "<i>Priority movie request service</i>\n\n"
+            "<b>INCLUDED FEATURES</b>\n"
+            "• Direct Files From Admin – ಅಡ್ಮಿನ್‌ನಿಂದ ನೇರವಾಗಿ ಫೈಲ್ಸ್\n"
             "• Priority Movie Requests – ಮೂವಿ ರಿಕ್ವೆಸ್ಟ್‌ಗಳಿಗೆ ಮೊದಲ ಆದ್ಯತೆ\n\n"
-            "Validity: 30 Days – ಅವಧಿ: 30 ದಿನಗಳು\n"
-            "Price: ₹50 – ಬೆಲೆ: ₹50</b>\n\n"
+            "<b>VALIDITY:</b> 30 Days – 30 ದಿನಗಳು\n"
+            "<b>PRICE:</b> ₹50\n\n"
             "<b>UPI ID:</b> <code>BHARATPE2L0Q0H1M2C59243@unitype</code>\n\n"
-            "<b>Click Payment QR to scan and pay. – QR ಸ್ಕ್ಯಾನ್ ಮಾಡಿ ಪಾವತಿಸಿ.\n"
-            "Payment ಮಾಡಿದ ನಂತರ Screenshot ಅನ್ನು Bot‌ಗೆ ಕಳುಹಿಸಿ.\n"
-            "ಪಾವತಿ ಮಾಡಿದ ನಂತರ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು ಬಾಟ್‌ಗೆ ಕಳುಹಿಸಿ.</b>"
+            "ಕೆಳಗಿನ <b>Pay via QR</b> ಬಟನ್ ಒತ್ತಿ ಪಾವತಿಸಿ. ಪಾವತಿ ಮಾಡಿದ ನಂತರ Screenshot ಅನ್ನು Bot‌ಗೆ ಕಳುಹಿಸಿ."
         ),
     }
     if action not in plans:
