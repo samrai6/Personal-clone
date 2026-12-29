@@ -2561,8 +2561,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await reply_text_auto(
         message,
         "<b>🎬 PERSONAL MOVIE BOT</b>\n"
-        "<i>Your movie search starts here</i>\n\n"
-        "ಯಾವುದೇ Movie ಬೇಕಿದ್ದರೂ ಅದರ ಹೆಸರನ್ನು ಇಲ್ಲಿ ಕಳುಹಿಸಿ.\n"
+        "<b>Your movie search starts here</b>\n\n"
+        "<b>ಯಾವುದೇ Movie ಬೇಕಿದ್ದರೂ ಅದರ ಹೆಸರನ್ನು ಇಲ್ಲಿ ಕಳುಹಿಸಿ.</b>\n"
         "ಚಾನಲ್‌ಗೆ ಸಂಬಂಧಿಸಿದ Doubts ಅಥವಾ ಸಮಸ್ಯೆಗಳಿದ್ದರೂ ಕೇಳಬಹುದು.\n\n"
         "<b>ನಿಮ್ಮ Movie ಹುಡುಕಾಟಕ್ಕೆ ನಾವು ಸಿದ್ಧ! ❤️</b>\n\n"
         "<b>Powered by @AirbrotherBot</b>",
@@ -2611,8 +2611,8 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         is_owner = query.from_user.id == OWNER_ID
         home_text = (
             "<b>🎬 PERSONAL MOVIE BOT</b>\n"
-            "<i>Your movie search starts here</i>\n\n"
-            "ಯಾವುದೇ Movie ಬೇಕಿದ್ದರೂ ಅದರ ಹೆಸರನ್ನು ಇಲ್ಲಿ ಕಳುಹಿಸಿ.\n"
+            "<b>Your movie search starts here</b>\n\n"
+            "<b>ಯಾವುದೇ Movie ಬೇಕಿದ್ದರೂ ಅದರ ಹೆಸರನ್ನು ಇಲ್ಲಿ ಕಳುಹಿಸಿ.</b>\n"
             "ಚಾನಲ್‌ಗೆ ಸಂಬಂಧಿಸಿದ Doubts ಅಥವಾ ಸಮಸ್ಯೆಗಳಿದ್ದರೂ ಕೇಳಬಹುದು.\n\n"
             "<b>ನಿಮ್ಮ Movie ಹುಡುಕಾಟಕ್ಕೆ ನಾವು ಸಿದ್ಧ! ❤️</b>\n\n"
             "<b>Powered by @AirbrotherBot</b>"
