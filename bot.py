@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime
+from datetime import datetime, timezone
 import base64
 import html
 import io
@@ -596,7 +596,7 @@ def save_suggestion_post(message):
                     "year": year,
                     "channel_id": int(message.chat_id),
                     "message_id": int(message.message_id),
-                    "updated_at": datetime.utcnow(),
+                    "updated_at": datetime.now(timezone.utc),
                 }},
                 upsert=True,
             )
@@ -635,7 +635,7 @@ def save_movie_post(message):
         "photo_file_id": photo_file_id,
         "channel_id": int(message.chat_id),
         "message_id": int(message.message_id),
-        "updated_at": datetime.utcnow(),
+        "updated_at": datetime.now(timezone.utc),
     }
     with db_connect() as conn:
         if not hasattr(conn, "movies"):
@@ -685,7 +685,7 @@ def update_saved_ott_date(message):
             raise RuntimeError("Date updates require the configured MongoDB connection.")
         result = conn.movies.update_one(
             {"title_base": title_base, "year": year},
-            {"$set": {field_name: release_date, "updated_at": datetime.utcnow()}},
+            {"$set": {field_name: release_date, "updated_at": datetime.now(timezone.utc)}},
         )
     return result.matched_count > 0
 
@@ -1084,7 +1084,7 @@ def save_indexed_suggestion_titles(records):
                     "title_base": title_base,
                     "year": year,
                     "source": item.get("source") or "internet",
-                    "updated_at": datetime.utcnow(),
+                    "updated_at": datetime.now(timezone.utc),
                 }},
                 upsert=True,
             )
@@ -1908,7 +1908,7 @@ def save_broadcast_user(update: Update):
                 {"$set": {
                     "user_id": int(user.id),
                     "chat_id": int(message.chat_id),
-                    "updated_at": datetime.utcnow(),
+                    "updated_at": datetime.now(timezone.utc),
                 }},
                 upsert=True,
             )
@@ -2343,7 +2343,7 @@ async def broadcast_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     "source_message_id": int(source.message_id),
                     "user_id": int(user_id),
                     "delivered_message_id": int(copied.message_id),
-                    "created_at": datetime.utcnow(),
+                    "created_at": datetime.now(timezone.utc),
                 })
             sent_count += 1
         except Exception as exc:
@@ -2432,7 +2432,7 @@ def _save_group_for_stats(chat_id, chat_title):
     try:
         with db_connect() as conn:
             if hasattr(conn, "groups"):
-                now = datetime.utcnow()
+                now = datetime.now(timezone.utc)
                 conn.groups.update_one(
                     {"chat_id": int(chat_id)},
                     {"$set": {
@@ -2474,8 +2474,8 @@ async def track_bot_membership(update: Update, context: ContextTypes.DEFAULT_TYP
                     {"$set": {
                         "chat_id": int(chat.id),
                         "title": chat.title or "Unknown",
-                        "updated_at": datetime.utcnow(),
-                    }, "$setOnInsert": {"added_at": datetime.utcnow()}},
+                        "updated_at": datetime.now(timezone.utc),
+                    }, "$setOnInsert": {"added_at": datetime.now(timezone.utc)}},
                     upsert=True,
                 )
             elif status in ("left", "kicked"):
