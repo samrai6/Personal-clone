@@ -2596,7 +2596,7 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     "<b>3. 📸 ಪಾವತಿಯ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು ಅಡ್ಮಿನ್‌ಗೆ ಕಳುಹಿಸಿ.</b>\n"
                     "<b>4. 🔍 ಅಡ್ಮಿನ್ ಪಾವತಿಯನ್ನು ಪರಿಶೀಲಿಸುತ್ತಾರೆ.</b>\n"
                     "<b>5. ✅ ಅನುಮೋದನೆಯ ನಂತರ ಯೋಜನೆ ಸಕ್ರಿಯಗೊಳ್ಳುತ್ತದೆ.</b>\n\n"
-                    "<b>💳 UPI ID: BHARATPE2L0Q0H1M2C59243@unitype</b>\n"
+                    " <b>💳 UPI ID:</b> <code>BHARATPE2L0Q0H1M2C59243@unitype</code>\n"
                     "<b>📸 After payment, send the screenshot to the admin for manual verification.</b>\n"
                     "<b>📸 ಪಾವತಿಯ ನಂತರ ಪರಿಶೀಲನೆಗಾಗಿ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು ಅಡ್ಮಿನ್‌ಗೆ ಕಳುಹಿಸಿ.</b>"
                 ),
