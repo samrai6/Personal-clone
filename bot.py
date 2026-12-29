@@ -174,13 +174,15 @@ class MongoDatabaseConnection:
         self.settings = self.db["settings"]
         self.relay_map = self.db["relay_map"]
         self.movies = self.db["movie_posts"]
-        self.movies.create_index("title_base")
+        self.movies.create_index([("title_base", 1), ("updated_at", -1)])
         # Internet-discovered suggestion titles and channel-managed suggestion titles
         # remain separate from the photo/details movie database.
         self.title_index = self.db["title_index"]
         self.title_index.create_index([("title_base", 1), ("year", 1)], unique=True)
+        self.title_index.create_index([("title_base", 1), ("updated_at", -1)])
         self.suggestions = self.db["suggestion_titles"]
         self.suggestions.create_index([("title_base", 1), ("year", 1)], unique=True)
+        self.suggestions.create_index([("title_base", 1), ("updated_at", -1)])
         self.users = self.db["bot_users"]
         self.users.create_index("user_id", unique=True)
         self.broadcast_deliveries = self.db["broadcast_deliveries"]
