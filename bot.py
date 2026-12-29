@@ -187,8 +187,6 @@ class MongoDatabaseConnection:
         self.broadcast_deliveries.create_index([("source_chat_id", 1), ("source_message_id", 1)])
         self.groups = self.db["bot_groups"]
         self.groups.create_index("chat_id", unique=True)
-        self.premium_users = self.db["premium_users"]
-        self.premium_users.create_index("user_id", unique=True)
 
     def execute(self, sql, params=()):
         normalized = " ".join(sql.lower().split())
