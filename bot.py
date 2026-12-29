@@ -2599,16 +2599,27 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     if action == "home":
         is_owner = query.from_user.id == OWNER_ID
-        await query.edit_message_text(
+        home_text = (
             "<b>🎬 PERSONAL MOVIE BOT</b>\n"
-        "<i>Your movie search starts here</i>\n\n"
-        "ಯಾವುದೇ Movie ಬೇಕಿದ್ದರೂ ಅದರ ಹೆಸರನ್ನು ಇಲ್ಲಿ ಕಳುಹಿಸಿ.\n"
-        "ಚಾನಲ್‌ಗೆ ಸಂಬಂಧಿಸಿದ Doubts ಅಥವಾ ಸಮಸ್ಯೆಗಳಿದ್ದರೂ ಕೇಳಬಹುದು.\n\n"
-        "<b>ನಿಮ್ಮ Movie ಹುಡುಕಾಟಕ್ಕೆ ನಾವು ಸಿದ್ಧ! ❤️</b>\n\n"
-        "<b>Powered by @AirbrotherBot</b>",
-            parse_mode="HTML",
-            reply_markup=start_keyboard(is_owner=is_owner),
+            "<i>Your movie search starts here</i>\n\n"
+            "ಯಾವುದೇ Movie ಬೇಕಿದ್ದರೂ ಅದರ ಹೆಸರನ್ನು ಇಲ್ಲಿ ಕಳುಹಿಸಿ.\n"
+            "ಚಾನಲ್‌ಗೆ ಸಂಬಂಧಿಸಿದ Doubts ಅಥವಾ ಸಮಸ್ಯೆಗಳಿದ್ದರೂ ಕೇಳಬಹುದು.\n\n"
+            "<b>ನಿಮ್ಮ Movie ಹುಡುಕಾಟಕ್ಕೆ ನಾವು ಸಿದ್ಧ! ❤️</b>\n\n"
+            "<b>Powered by @AirbrotherBot</b>"
         )
+        home_markup = start_keyboard(is_owner=is_owner)
+        if query.message.photo:
+            await query.edit_message_caption(
+                caption=home_text,
+                parse_mode="HTML",
+                reply_markup=home_markup,
+            )
+        else:
+            await query.edit_message_text(
+                home_text,
+                parse_mode="HTML",
+                reply_markup=home_markup,
+            )
         return
 
     plans = {
