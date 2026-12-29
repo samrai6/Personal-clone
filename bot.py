@@ -2483,7 +2483,7 @@ def _load_stats_snapshot():
     with db_connect() as conn:
         total_users = conn.users.count_documents({})
         total_groups = conn.groups.count_documents({}) if hasattr(conn, "groups") else 0
-        premium_users = conn.premium_users.count_documents({}) if hasattr(conn, "premium_users") else 0
+        premium_users = conn.premium_users.count_documents({"status": "active", "expires_at": {"$gt": datetime.utcnow()}}) if hasattr(conn, "premium_users") else 0
 
     snapshot = (total_users, total_groups, premium_users)
     _stats_cache["data"] = snapshot
@@ -2613,7 +2613,10 @@ async def approve_payment_command(update: Update, context: ContextTypes.DEFAULT_
             await reply_text_auto(message, "ಈ User‌ಗೆ pending payment screenshot ಸಿಗಲಿಲ್ಲ.")
             return
         plan = request.get("plan", "premium")
-        expires_at = now + timedelta(days=30)
+        current = conn.premium_users.find_one({"user_id": target_id}) or {}
+        current_expiry = current.get("expires_at")
+        base_time = current_expiry if current.get("status") == "active" and current_expiry and current_expiry > now else now
+        expires_at = base_time + timedelta(days=30)
         conn.premium_users.update_one(
             {"user_id": target_id},
             {"$set": {
@@ -2837,7 +2840,7 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         parts = action.split(":")
         plan = parts[1] if len(parts) > 1 else ""
         if plan not in {"premium", "vip"}:
-            await query.answer("ಮೊದಲು Premium ಅಥವಾ VIP plan ಆಯ್ಕೆಮಾಡಿ.", show_alert=True)
+            await context.bot.send_message(chat_id=query.message.chat_id, text="ಮೊದಲು Premium ಅಥವಾ VIP plan ಆಯ್ಕೆಮಾಡಿ.")
             return
         with db_connect() as conn:
             conn.payment_requests.insert_one({
