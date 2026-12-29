@@ -1258,6 +1258,38 @@ def movie_search_queries(query):
     return queries or [original]
 
 
+def _load_local_title_suggestions(add_match, requested_key):
+    """Read local title collections off the event loop, preserving provider ranking."""
+try:
+    with db_connect() as conn:
+        if hasattr(conn, "movies"):
+            for saved in conn.movies.find({}, {"title": 1, "title_base": 1, "year": 1, "caption": 1}):
+                saved_title = (saved.get("title") or "").strip()
+                if not saved_title and saved.get("caption"):
+                    saved_title = next(
+                        (line.strip() for line in str(saved["caption"]).splitlines() if line.strip()), ""
+                    )
+                    saved_title = re.sub(r"<[^>]+>", "", saved_title).strip()
+                saved_year = str(saved.get("year") or "")
+                if not saved_year:
+                    year_match = re.search(r"\b((?:19|20)\d{2})\b", saved_title)
+                    saved_year = year_match.group(1) if year_match else ""
+                saved_key = str(saved.get("title_base") or normalize_movie_key(clean_search_title(saved_title)))
+                add_match(
+                    clean_search_title(saved_title), saved_year, source_rank=2,
+                    force_exact=bool(requested_key and saved_key == requested_key),
+                )
+        if hasattr(conn, "suggestions"):
+            for item in conn.suggestions.find({}, {"title": 1, "year": 1}):
+                add_match(item.get("title"), item.get("year"), source_rank=2)
+        if hasattr(conn, "title_index"):
+            for item in conn.title_index.find({}, {"title": 1, "year": 1, "source": 1}):
+                if str(item.get("source") or "").lower() in {"wikidata", "tavily", "internet"}:
+                    continue
+                add_match(item.get("title"), item.get("year"), source_rank=2)
+except Exception as exc:
+
+
 async def find_matching_titles(query):
     """Combine suggestions in provider order: TMDb, local MongoDB, then OMDb."""
     matches = {}
@@ -1333,34 +1365,10 @@ async def find_matching_titles(query):
                 except Exception as exc:
                     log.warning("TMDb suggestion search unavailable for %s (%s)", kind, type(exc).__name__)
 
-    # 2) MongoDB records: saved movie channel, suggestion channel, then indexed titles.
+    # 2) Local MongoDB reads run in a worker thread; synchronous PyMongo must
+    # never hold up Telegram's asyncio event loop during concurrent searches.
     try:
-        with db_connect() as conn:
-            if hasattr(conn, "movies"):
-                for saved in conn.movies.find({}, {"title": 1, "title_base": 1, "year": 1, "caption": 1}):
-                    saved_title = (saved.get("title") or "").strip()
-                    if not saved_title and saved.get("caption"):
-                        saved_title = next(
-                            (line.strip() for line in str(saved["caption"]).splitlines() if line.strip()), ""
-                        )
-                        saved_title = re.sub(r"<[^>]+>", "", saved_title).strip()
-                    saved_year = str(saved.get("year") or "")
-                    if not saved_year:
-                        year_match = re.search(r"\b((?:19|20)\d{2})\b", saved_title)
-                        saved_year = year_match.group(1) if year_match else ""
-                    saved_key = str(saved.get("title_base") or normalize_movie_key(clean_search_title(saved_title)))
-                    add_match(
-                        clean_search_title(saved_title), saved_year, source_rank=2,
-                        force_exact=bool(requested_key and saved_key == requested_key),
-                    )
-            if hasattr(conn, "suggestions"):
-                for item in conn.suggestions.find({}, {"title": 1, "year": 1}):
-                    add_match(item.get("title"), item.get("year"), source_rank=2)
-            if hasattr(conn, "title_index"):
-                for item in conn.title_index.find({}, {"title": 1, "year": 1, "source": 1}):
-                    if str(item.get("source") or "").lower() in {"wikidata", "tavily", "internet"}:
-                        continue
-                    add_match(item.get("title"), item.get("year"), source_rank=2)
+        await asyncio.to_thread(_load_local_title_suggestions, add_match, requested_key)
     except Exception as exc:
         log.warning("MongoDB title suggestions unavailable (%s)", type(exc).__name__)
 
