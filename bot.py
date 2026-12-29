@@ -2563,7 +2563,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "<b>🎬 PERSONAL MOVIE BOT</b>\n"
         "<b>Your movie search starts here</b>\n\n"
         "<b>ಯಾವುದೇ Movie ಬೇಕಿದ್ದರೂ ಅದರ ಹೆಸರನ್ನು ಇಲ್ಲಿ ಕಳುಹಿಸಿ.</b>\n"
-        "ಚಾನಲ್‌ಗೆ ಸಂಬಂಧಿಸಿದ Doubts ಅಥವಾ ಸಮಸ್ಯೆಗಳಿದ್ದರೂ ಕೇಳಬಹುದು.\n\n"
+        "<b>ಚಾನಲ್‌ಗೆ ಸಂಬಂಧಿಸಿದ Doubts ಅಥವಾ ಸಮಸ್ಯೆಗಳಿದ್ದರೂ ಕೇಳಬಹುದು.</b>\n\n"
         "<b>ನಿಮ್ಮ Movie ಹುಡುಕಾಟಕ್ಕೆ ನಾವು ಸಿದ್ಧ! ❤️</b>\n\n"
         "<b>Powered by @AirbrotherBot</b>",
         parse_mode="HTML",
@@ -2613,7 +2613,7 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "<b>🎬 PERSONAL MOVIE BOT</b>\n"
             "<b>Your movie search starts here</b>\n\n"
             "<b>ಯಾವುದೇ Movie ಬೇಕಿದ್ದರೂ ಅದರ ಹೆಸರನ್ನು ಇಲ್ಲಿ ಕಳುಹಿಸಿ.</b>\n"
-            "ಚಾನಲ್‌ಗೆ ಸಂಬಂಧಿಸಿದ Doubts ಅಥವಾ ಸಮಸ್ಯೆಗಳಿದ್ದರೂ ಕೇಳಬಹುದು.\n\n"
+            "<b>ಚಾನಲ್‌ಗೆ ಸಂಬಂಧಿಸಿದ Doubts ಅಥವಾ ಸಮಸ್ಯೆಗಳಿದ್ದರೂ ಕೇಳಬಹುದು.</b>\n\n"
             "<b>ನಿಮ್ಮ Movie ಹುಡುಕಾಟಕ್ಕೆ ನಾವು ಸಿದ್ಧ! ❤️</b>\n\n"
             "<b>Powered by @AirbrotherBot</b>"
         )
