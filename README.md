@@ -52,5 +52,5 @@ The following commands are available only to the configured bot owner:
 
 A user selects Premium or VIP, opens the payment QR, and sends a payment screenshot in the bot's private chat. The screenshot is forwarded to the owner for manual verification. The owner must verify the actual payment in their payment provider before running `/approve USER_ID`; a screenshot alone is not proof of payment.
 
-Premium records track the selected plan and a 30-day expiry. **This repository does not yet contain a direct-file delivery/shortlink bypass implementation tied to that premium record**, so activating a plan currently records the subscription but does not itself unlock a separate file-delivery feature.
+Premium records track the selected plan and a 30-day expiry. File delivery and download access are handled by a separate bot/service; this repository's premium records are not intended to modify that service. Keep the separate file-delivery bot unchanged.
 
