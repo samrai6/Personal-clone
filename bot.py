@@ -1271,7 +1271,7 @@ def _load_local_title_suggestions(add_match, requested_key):
                     saved_title = re.sub(r"<[^>]+>", "", saved_title).strip()
                 saved_year = str(saved.get("year") or "")
                 if not saved_year:
-                    year_match = re.search(r"\\b((?:19|20)\\d{2})\\b", saved_title)
+                    year_match = re.search(r"\b((?:19|20)\d{2})\b", saved_title)
                     saved_year = year_match.group(1) if year_match else ""
                 saved_key = str(saved.get("title_base") or normalize_movie_key(clean_search_title(saved_title)))
                 add_match(
