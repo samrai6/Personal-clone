@@ -17,6 +17,7 @@ from difflib import SequenceMatcher
 import httpx
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update, ReactionTypeEmoji
 from telegram.ext import ApplicationBuilder, CallbackQueryHandler, ChatMemberHandler, CommandHandler, MessageHandler, ContextTypes, filters
+from telegram.error import RetryAfter
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -121,6 +122,8 @@ LANGUAGE = "en-US"
 _HTTP_CLIENT = None
 _API_CACHE = {}
 _API_CACHE_TTL = 180
+_SUGGESTION_CACHE = {}
+_SUGGESTION_CACHE_TTL = 45
 COUNTRY = "IN"
 
 
@@ -1194,7 +1197,13 @@ def movie_search_queries(query):
 
 
 async def find_matching_titles(query):
-    """Combine suggestions in provider order: TMDb, local MongoDB, then OMDb."""
+    """Combine TMDb, indexed local titles and OMDb suggestions with a short cache."""
+    cache_key = normalize_movie_key(query)
+    cached = _SUGGESTION_CACHE.get(cache_key)
+    now = time.monotonic()
+    if cached and now - cached[0] < _SUGGESTION_CACHE_TTL:
+        return list(cached[1])
+
     matches = {}
     search_queries = movie_search_queries(query)
     search_title = search_queries[0]
@@ -1268,34 +1277,39 @@ async def find_matching_titles(query):
                 except Exception as exc:
                     log.warning("TMDb suggestion search unavailable for %s (%s)", kind, type(exc).__name__)
 
-    # 2) MongoDB records: saved movie channel, suggestion channel, then indexed titles.
+    # 2) Restrict MongoDB reads to an indexed title prefix and a hard cap.
+    # The old unfiltered find({}) scanned every saved title on each query.
     try:
         with db_connect() as conn:
+            prefix = re.escape(requested_key[:2]) if len(requested_key) >= 2 else ""
+            local_filter = {"title_base": {"$regex": "^" + prefix}} if prefix else {}
+            collections = []
             if hasattr(conn, "movies"):
-                for saved in conn.movies.find({}, {"title": 1, "title_base": 1, "year": 1, "caption": 1}):
-                    saved_title = (saved.get("title") or "").strip()
-                    if not saved_title and saved.get("caption"):
+                collections.append((conn.movies, {"title": 1, "title_base": 1, "year": 1, "caption": 1}))
+            if hasattr(conn, "suggestions"):
+                collections.append((conn.suggestions, {"title": 1, "year": 1}))
+            if hasattr(conn, "title_index"):
+                collections.append((conn.title_index, {"title": 1, "year": 1, "source": 1}))
+
+            for collection, projection in collections:
+                for item in collection.find(local_filter, projection).limit(250):
+                    if str(item.get("source") or "").lower() in {"wikidata", "tavily", "internet"}:
+                        continue
+                    saved_title = (item.get("title") or "").strip()
+                    if not saved_title and item.get("caption"):
                         saved_title = next(
-                            (line.strip() for line in str(saved["caption"]).splitlines() if line.strip()), ""
+                            (line.strip() for line in str(item["caption"]).splitlines() if line.strip()), ""
                         )
                         saved_title = re.sub(r"<[^>]+>", "", saved_title).strip()
-                    saved_year = str(saved.get("year") or "")
+                    saved_year = str(item.get("year") or "")
                     if not saved_year:
                         year_match = re.search(r"\b((?:19|20)\d{2})\b", saved_title)
                         saved_year = year_match.group(1) if year_match else ""
-                    saved_key = str(saved.get("title_base") or normalize_movie_key(clean_search_title(saved_title)))
+                    saved_key = str(item.get("title_base") or normalize_movie_key(clean_search_title(saved_title)))
                     add_match(
                         clean_search_title(saved_title), saved_year, source_rank=2,
                         force_exact=bool(requested_key and saved_key == requested_key),
                     )
-            if hasattr(conn, "suggestions"):
-                for item in conn.suggestions.find({}, {"title": 1, "year": 1}):
-                    add_match(item.get("title"), item.get("year"), source_rank=2)
-            if hasattr(conn, "title_index"):
-                for item in conn.title_index.find({}, {"title": 1, "year": 1, "source": 1}):
-                    if str(item.get("source") or "").lower() in {"wikidata", "tavily", "internet"}:
-                        continue
-                    add_match(item.get("title"), item.get("year"), source_rank=2)
     except Exception as exc:
         log.warning("MongoDB title suggestions unavailable (%s)", type(exc).__name__)
 
@@ -1313,7 +1327,14 @@ async def find_matching_titles(query):
         key=lambda row: (row[0], row[1], row[2], row[3], row[4], row[5]),
         reverse=True,
     )
-    return [row[6] for row in ordered[:10]]
+    result = [row[6] for row in ordered[:10]]
+    _SUGGESTION_CACHE[cache_key] = (time.monotonic(), result)
+    if len(_SUGGESTION_CACHE) > 500:
+        cutoff = time.monotonic() - _SUGGESTION_CACHE_TTL
+        for key, value in list(_SUGGESTION_CACHE.items()):
+            if value[0] < cutoff:
+                _SUGGESTION_CACHE.pop(key, None)
+    return list(result)
 
 
 async def title_details(kind, item):
