@@ -124,7 +124,7 @@ _API_CACHE = {}
 _API_CACHE_TTL = 180
 _API_INFLIGHT = {}
 _MONGO_CLIENT = None
-_MONGO_CLIENT_LOCK = threading.Lock()
+_MONGO_CLIENT_LOCK = threading.RLock()
 _MONGO_INDEXES_READY = False
 COUNTRY = "IN"
 
