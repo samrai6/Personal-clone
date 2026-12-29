@@ -18,6 +18,7 @@ import httpx
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update, ReactionTypeEmoji
 from telegram.ext import ApplicationBuilder, CallbackQueryHandler, ChatMemberHandler, CommandHandler, MessageHandler, ContextTypes, filters
 from telegram.error import RetryAfter
+from telegram.error import RetryAfter
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -2144,6 +2145,30 @@ async def private_non_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not message or update.effective_user.id != message.from_user.id:
         return
 
+    # Payment screenshots go to the owner for manual review. This bot never activates plans.
+    pending_plan = context.user_data.get("pending_payment_plan")
+    if message.chat.type == "private" and message.photo and pending_plan in {"premium", "vip"}:
+        try:
+            await context.bot.send_photo(
+                chat_id=OWNER_ID,
+                photo=message.photo[-1].file_id,
+                caption=(
+                    "💳 Payment screenshot received\\n"
+                    f"User ID: {message.from_user.id}\\n"
+                    f"Plan: {pending_plan.upper()}\\n"
+                    "Verify payment manually, then activate access in the separate file bot."
+                ),
+            )
+            await reply_text_auto(
+                message,
+                "✅ Payment screenshot adminಗೆ ಕಳುಹಿಸಲಾಗಿದೆ. ಪರಿಶೀಲನೆಯ ನಂತರ access ಅನ್ನು ಪ್ರತ್ಯೇಕ File Botನಲ್ಲಿ manually activate ಮಾಡಲಾಗುತ್ತದೆ.",
+            )
+            context.user_data.pop("pending_payment_plan", None)
+        except Exception:
+            log.exception("Payment screenshot forwarding failed: user_id=%s", message.from_user.id)
+            await reply_text_auto(message, "Screenshot ಕಳುಹಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.")
+        return
+
     # Nathasha-style Photo + Caption -> ask for a link and place it on line 2.
     if message.chat.type == "private" and message.photo:
         caption_lines = [
@@ -2597,7 +2622,15 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     action = query.data.split(":", 1)[1]
 
     if action == "qr":
-        qr_data = Path(__file__).with_name("payment_qr.png").read_bytes()
+        selected_plan = context.user_data.get("pending_payment_plan")
+        if selected_plan not in {"premium", "vip"}:
+            await query.answer("ಮೊದಲು Premium ಅಥವಾ VIP plan ಆಯ್ಕೆಮಾಡಿ.", show_alert=True)
+            return
+        qr_path = Path(__file__).with_name("payment_qr.png")
+        if not qr_path.is_file():
+            await query.message.reply_text("Payment QR file ಸಿಗಲಿಲ್ಲ. Adminಗೆ ತಿಳಿಸಿ.")
+            return
+        qr_data = qr_path.read_bytes()
         qr_file = io.BytesIO(qr_data)
         qr_file.name = "payment_qr.png"
         await context.bot.send_photo(
@@ -2607,8 +2640,9 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     "<b>💳 PAYMENT QR CODE | ಪೇಮೆಂಟ್ QR ಕೋಡ್</b>\n\n"
                     "Scan the QR code to pay. – ಪಾವತಿಸಲು QR ಕೋಡ್ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ.\n"
                     "<b>UPI ID:</b> <code>BHARATPE2L0Q0H1M2C59243@unitype</code>\n\n"
-                    "After payment, send the screenshot to this bot. The admin will verify it and activate your plan for 30 days.\n"
-                    "ಪೇಮೆಂಟ್ ಮಾಡಿದ ನಂತರ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು ಬಾಟ್‌ಗೆ ಕಳುಹಿಸಿ. ಅಡ್ಮಿನ್ ಪರಿಶೀಲಿಸಿದ ನಂತರ ನಿಮ್ಮ ಪ್ಲಾನ್ 30 ದಿನಗಳವರೆಗೆ ಆಕ್ಟಿವೇಟ್ ಆಗುತ್ತದೆ."
+                    f"Selected Plan: <b>{selected_plan.upper()}</b>\n\n"
+                    "After payment, send the screenshot here. The admin will verify it and manually activate access in the separate file bot.\n"
+                    "ಪಾವತಿ ಮಾಡಿದ ನಂತರ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಕಳುಹಿಸಿ. ಅಡ್ಮಿನ್ ಪರಿಶೀಲಿಸಿ ಪ್ರತ್ಯೇಕ File Botನಲ್ಲಿ access ಅನ್ನು manually activate ಮಾಡುತ್ತಾರೆ."
                 ),
                 parse_mode="HTML",
                 reply_markup=InlineKeyboardMarkup([
@@ -2664,6 +2698,10 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     }
     if action not in plans:
         return
+    if action in {"premium", "vip"}:
+        context.user_data["pending_payment_plan"] = action
+    else:
+        context.user_data.pop("pending_payment_plan", None)
     await query.edit_message_text(
         plans[action],
         parse_mode="HTML",
