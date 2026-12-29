@@ -2585,20 +2585,18 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 photo=qr_file,
                 caption=(
                     "<b>💳 PAYMENT &amp; ACTIVATION</b>\n"
-                    "<b>1. 📌 Select your preferred plan.</b>\n"
-                    "<b>2. 💸 Pay via QR Code or UPI.</b>\n"
-                    "<b>3. 📸 Send the payment screenshot to the admin.</b>\n"
-                    "<b>4. 🔍 Admin manually verifies your payment.</b>\n"
-                    "<b>5. ✅ Your plan will be activated after approval.</b>\n\n"
+                    "<b>1. 💸 Scan the QR Code or pay using UPI.</b>\n"
+                    "<b>2. 📸 Send your payment screenshot to the admin.</b>\n"
+                    "<b>3. 🔍 Admin will manually verify your payment.</b>\n"
+                    "<b>4. ✅ Your plan will be activated after approval.</b>\n\n"
+                    "<b>━━━━━━━━━━━━━━━━━━</b>\n\n"
                     "<b>💳 ಪಾವತಿ ಮತ್ತು ಸಕ್ರಿಯಗೊಳಿಸುವಿಕೆ</b>\n"
-                    "<b>1. 📌 ನಿಮಗೆ ಬೇಕಾದ ಯೋಜನೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ.</b>\n"
-                    "<b>2. 💸 QR ಕೋಡ್ ಅಥವಾ UPI ಮೂಲಕ ಪಾವತಿಸಿ.</b>\n"
-                    "<b>3. 📸 ಪಾವತಿಯ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು ಅಡ್ಮಿನ್‌ಗೆ ಕಳುಹಿಸಿ.</b>\n"
-                    "<b>4. 🔍 ಅಡ್ಮಿನ್ ಪಾವತಿಯನ್ನು ಪರಿಶೀಲಿಸುತ್ತಾರೆ.</b>\n"
-                    "<b>5. ✅ ಅನುಮೋದನೆಯ ನಂತರ ಯೋಜನೆ ಸಕ್ರಿಯಗೊಳ್ಳುತ್ತದೆ.</b>\n\n"
-                    " <b>💳 UPI ID:</b> <code>BHARATPE2L0Q0H1M2C59243@unitype</code>\n"
-                    "<b>📸 After payment, send the screenshot to the admin for manual verification.</b>\n"
-                    "<b>📸 ಪಾವತಿಯ ನಂತರ ಪರಿಶೀಲನೆಗಾಗಿ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು ಅಡ್ಮಿನ್‌ಗೆ ಕಳುಹಿಸಿ.</b>"
+                    "<b>1. 💸 QR ಕೋಡ್ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ ಅಥವಾ UPI ಮೂಲಕ ಪಾವತಿಸಿ.</b>\n"
+                    "<b>2. 📸 ಪಾವತಿಯ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು ಅಡ್ಮಿನ್‌ಗೆ ಕಳುಹಿಸಿ.</b>\n"
+                    "<b>3. 🔍 ಅಡ್ಮಿನ್ ನಿಮ್ಮ ಪಾವತಿಯನ್ನು ಪರಿಶೀಲಿಸುತ್ತಾರೆ.</b>\n"
+                    "<b>4. ✅ ಅನುಮೋದನೆಯ ನಂತರ ನಿಮ್ಮ ಯೋಜನೆ ಸಕ್ರಿಯಗೊಳ್ಳುತ್ತದೆ.</b>\n\n"
+                    "<b>━━━━━━━━━━━━━━━━━━</b>\n\n"
+                    "<b>💳 UPI ID:</b> <code>BHARATPE2L0Q0H1M2C59243@unitype</code>"
                 ),
                 parse_mode="HTML",
                 reply_markup=InlineKeyboardMarkup([
