@@ -2610,18 +2610,18 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "<b>Powered by @AirbrotherBot</b>"
         )
         home_markup = start_keyboard(is_owner=is_owner)
-        if query.message.photo:
-            await query.edit_message_caption(
-                caption=home_text,
-                parse_mode="HTML",
-                reply_markup=home_markup,
-            )
-        else:
-            await query.edit_message_text(
-                home_text,
-                parse_mode="HTML",
-                reply_markup=home_markup,
-            )
+        # Return to the menu in a fresh message so text/photo caption edit
+        # restrictions cannot break the Back button.
+        try:
+            await query.message.delete()
+        except Exception as exc:
+            log.info("Back-to-menu could not delete the previous message (%s)", type(exc).__name__)
+        await context.bot.send_message(
+            chat_id=query.message.chat_id,
+            text=home_text,
+            parse_mode="HTML",
+            reply_markup=home_markup,
+        )
         return
 
     plans = {
@@ -2652,20 +2652,7 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "<b>⚡ ಬಾಟ್‌ನಿಂದ ನೇರವಾಗಿ ಫೈಲ್ ಪಡೆಯಬಹುದು</b>\n"
             "<b>🚫 ಶಾರ್ಟ್‌ಲಿಂಕ್ ಇರುವುದಿಲ್ಲ</b>\n"
             "<b>📅 30 ದಿನಗಳ ಮಾನ್ಯತೆ</b>\n\n"
-            "━━━━━━━━━━━━━━━━━━\n"
-            "<b>💳 PAYMENT & ACTIVATION</b>\n"
-            "<b>1. 📌 Select your preferred plan.</b>\n"
-            "<b>2. 💸 Pay via QR Code or UPI.</b>\n"
-            "<b>3. 📸 Send the payment screenshot to the admin.</b>\n"
-            "<b>4. 🔍 Admin manually verifies your payment.</b>\n"
-            "<b>5. ✅ Your plan will be activated after approval.</b>\n\n"
-            "<b>💳 ಪಾವತಿ ಮತ್ತು ಸಕ್ರಿಯಗೊಳಿಸುವಿಕೆ</b>\n"
-            "<b>1. 📌 ನಿಮಗೆ ಬೇಕಾದ ಯೋಜನೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ.</b>\n"
-            "<b>2. 💸 QR ಕೋಡ್ ಅಥವಾ UPI ಮೂಲಕ ಪಾವತಿಸಿ.</b>\n"
-            "<b>3. 📸 ಪಾವತಿಯ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು ಅಡ್ಮಿನ್‌ಗೆ ಕಳುಹಿಸಿ.</b>\n"
-            "<b>4. 🔍 ಅಡ್ಮಿನ್ ಪಾವತಿಯನ್ನು ಪರಿಶೀಲಿಸುತ್ತಾರೆ.</b>\n"
-            "<b>5. ✅ ಅನುಮೋದನೆಯ ನಂತರ ಯೋಜನೆ ಸಕ್ರಿಯಗೊಳ್ಳುತ್ತದೆ.</b>\n\n"
-            "<b>💳 UPI ID:</b> <code>BHARATPE2L0Q0H1M2C59243@unitype</code>"
+            "━━━━━━━━━━━━━━━━━━"
         ),
         "vip": (
             "<b>👑 VIP PLAN</b>\n"
@@ -2679,20 +2666,7 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "<b>📂 ಅಡ್ಮಿನ್ ಮೂಲಕ ನೇರವಾಗಿ ಫೈಲ್ ಪಡೆಯಬಹುದು</b>\n"
             "<b>🚀 ಸಿನಿಮಾ ವಿನಂತಿಗಳಿಗೆ ಮೊದಲ ಆದ್ಯತೆ</b>\n"
             "<b>📅 30 ದಿನಗಳ ಮಾನ್ಯತೆ</b>\n\n"
-            "━━━━━━━━━━━━━━━━━━\n"
-            "<b>💳 PAYMENT & ACTIVATION</b>\n"
-            "<b>1. 📌 Select your preferred plan.</b>\n"
-            "<b>2. 💸 Pay via QR Code or UPI.</b>\n"
-            "<b>3. 📸 Send the payment screenshot to the admin.</b>\n"
-            "<b>4. 🔍 Admin manually verifies your payment.</b>\n"
-            "<b>5. ✅ Your plan will be activated after approval.</b>\n\n"
-            "<b>💳 ಪಾವತಿ ಮತ್ತು ಸಕ್ರಿಯಗೊಳಿಸುವಿಕೆ</b>\n"
-            "<b>1. 📌 ನಿಮಗೆ ಬೇಕಾದ ಯೋಜನೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ.</b>\n"
-            "<b>2. 💸 QR ಕೋಡ್ ಅಥವಾ UPI ಮೂಲಕ ಪಾವತಿಸಿ.</b>\n"
-            "<b>3. 📸 ಪಾವತಿಯ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು ಅಡ್ಮಿನ್‌ಗೆ ಕಳುಹಿಸಿ.</b>\n"
-            "<b>4. 🔍 ಅಡ್ಮಿನ್ ಪಾವತಿಯನ್ನು ಪರಿಶೀಲಿಸುತ್ತಾರೆ.</b>\n"
-            "<b>5. ✅ ಅನುಮೋದನೆಯ ನಂತರ ಯೋಜನೆ ಸಕ್ರಿಯಗೊಳ್ಳುತ್ತದೆ.</b>\n\n"
-            "<b>💳 UPI ID:</b> <code>BHARATPE2L0Q0H1M2C59243@unitype</code>"
+            "━━━━━━━━━━━━━━━━━━"
         ),
     }
     if action not in plans:
