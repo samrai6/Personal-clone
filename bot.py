@@ -2502,9 +2502,7 @@ def _load_stats_snapshot():
     with db_connect() as conn:
         total_users = conn.users.count_documents({})
         total_groups = conn.groups.count_documents({}) if hasattr(conn, "groups") else 0
-        premium_users = conn.premium_users.count_documents({}) if hasattr(conn, "premium_users") else 0
-
-    snapshot = (total_users, total_groups, premium_users)
+    snapshot = (total_users, total_groups)
     _stats_cache["data"] = snapshot
     _stats_cache["created_at"] = now
     return snapshot
@@ -2522,14 +2520,13 @@ async def stats_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         message, "⏳ <b>Stats ಲೋಡ್ ಆಗುತ್ತಿದೆ...</b>", parse_mode="HTML"
     )
     try:
-        total_users, total_groups, premium_users = await asyncio.to_thread(
+        total_users, total_groups = await asyncio.to_thread(
             _load_stats_snapshot
         )
         await status_message.edit_text(
             "📊 <b>BOT STATISTICS</b>\n\n"
             f"» ᴛᴏᴛᴀʟ ᴜsᴇʀs - <b>{total_users}</b>\n"
-            f"» ᴛᴏᴛᴀʟ ɢʀᴏᴜᴘs - <b>{total_groups}</b>\n"
-            f"» ᴘʀᴇᴍɪᴜᴍ ᴜsᴇʀs - <b>{premium_users}</b>",
+            f"» ᴛᴏᴛᴀʟ ɢʀᴏᴜᴘs - <b>{total_groups}</b>",
             parse_mode="HTML",
         )
     except Exception:
