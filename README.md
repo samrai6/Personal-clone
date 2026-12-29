@@ -34,3 +34,23 @@ A Kannada/English Telegram bot with TMDB movie and web-series lookup, title sugg
 The AI switch is not controlled by a Render environment variable. Only the API key is kept as a private environment secret. Free-tier quotas and model availability are controlled by Google and may change.
 
 Keep all API keys out of this repository.
+
+## Owner administration
+
+The following commands are available only to the configured bot owner:
+
+- `/stats` — show registered users, groups, and currently active premium users.
+- `/payments` — list payment screenshots waiting for review.
+- `/approve USER_ID` — approve the latest pending payment for a user and activate the selected plan for 30 days.
+- `/reject USER_ID` — reject the latest pending payment for a user.
+- `/premium USER_ID` — inspect a user's stored premium status and expiry.
+- `/revoke USER_ID` — remove a user's premium record.
+- `/broadcast` — reply to a message with this command to broadcast it to registered users.
+- `/delbroadcast` — reply to the original broadcast message to delete delivered copies where Telegram still permits it.
+
+## Premium payment review
+
+A user selects Premium or VIP, opens the payment QR, and sends a payment screenshot in the bot's private chat. The screenshot is forwarded to the owner for manual verification. The owner must verify the actual payment in their payment provider before running `/approve USER_ID`; a screenshot alone is not proof of payment.
+
+Premium records track the selected plan and a 30-day expiry. File delivery and download access are handled by a separate bot/service; this repository's premium records are not intended to modify that service. Keep the separate file-delivery bot unchanged.
+

@@ -1,0 +1,18 @@
+name: Python syntax validation
+
+on:
+  push:
+    branches: ["main", "improve-non-ai-features"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile Python modules
+        run: python -m py_compile bot.py gemini_ai.py openrouter_ai.py quota.py

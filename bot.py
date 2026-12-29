@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime
+from datetime import datetime, timedelta
 import base64
 import html
 import io
@@ -17,6 +17,7 @@ from difflib import SequenceMatcher
 import httpx
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update, ReactionTypeEmoji
 from telegram.ext import ApplicationBuilder, CallbackQueryHandler, ChatMemberHandler, CommandHandler, MessageHandler, ContextTypes, filters
+from telegram.error import RetryAfter
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -121,6 +122,8 @@ LANGUAGE = "en-US"
 _HTTP_CLIENT = None
 _API_CACHE = {}
 _API_CACHE_TTL = 180
+_SUGGESTION_CACHE = {}
+_SUGGESTION_CACHE_TTL = 45
 COUNTRY = "IN"
 
 
@@ -171,13 +174,15 @@ class MongoDatabaseConnection:
         self.settings = self.db["settings"]
         self.relay_map = self.db["relay_map"]
         self.movies = self.db["movie_posts"]
-        self.movies.create_index("title_base")
+        self.movies.create_index([("title_base", 1), ("updated_at", -1)])
         # Internet-discovered suggestion titles and channel-managed suggestion titles
         # remain separate from the photo/details movie database.
         self.title_index = self.db["title_index"]
         self.title_index.create_index([("title_base", 1), ("year", 1)], unique=True)
+        self.title_index.create_index([("title_base", 1), ("updated_at", -1)])
         self.suggestions = self.db["suggestion_titles"]
         self.suggestions.create_index([("title_base", 1), ("year", 1)], unique=True)
+        self.suggestions.create_index([("title_base", 1), ("updated_at", -1)])
         self.users = self.db["bot_users"]
         self.users.create_index("user_id", unique=True)
         self.broadcast_deliveries = self.db["broadcast_deliveries"]
@@ -186,6 +191,8 @@ class MongoDatabaseConnection:
         self.groups.create_index("chat_id", unique=True)
         self.premium_users = self.db["premium_users"]
         self.premium_users.create_index("user_id", unique=True)
+        self.payment_requests = self.db["payment_requests"]
+        self.payment_requests.create_index([("user_id", 1), ("status", 1), ("created_at", -1)])
 
     def execute(self, sql, params=()):
         normalized = " ".join(sql.lower().split())
@@ -817,7 +824,7 @@ def start_keyboard(is_owner=False):
 def plan_keyboard(plan):
     rows = []
     if plan in {"premium", "vip"}:
-        rows.append([InlineKeyboardButton("💳 Payment QR", callback_data="plan:qr", style="primary")])
+        rows.append([InlineKeyboardButton("💳 Payment QR", callback_data=f"plan:qr:{plan}", style="primary")])
     rows.append([InlineKeyboardButton("⬅️ Back", callback_data="plan:home", style="danger")])
     return InlineKeyboardMarkup(rows)
 
@@ -1194,7 +1201,13 @@ def movie_search_queries(query):
 
 
 async def find_matching_titles(query):
-    """Combine suggestions in provider order: TMDb, local MongoDB, then OMDb."""
+    """Combine TMDb, indexed local titles and OMDb suggestions with a short cache."""
+    cache_key = normalize_movie_key(query)
+    cached = _SUGGESTION_CACHE.get(cache_key)
+    now = time.monotonic()
+    if cached and now - cached[0] < _SUGGESTION_CACHE_TTL:
+        return list(cached[1])
+
     matches = {}
     search_queries = movie_search_queries(query)
     search_title = search_queries[0]
@@ -1268,34 +1281,40 @@ async def find_matching_titles(query):
                 except Exception as exc:
                     log.warning("TMDb suggestion search unavailable for %s (%s)", kind, type(exc).__name__)
 
-    # 2) MongoDB records: saved movie channel, suggestion channel, then indexed titles.
+    # 2) MongoDB records: use the indexed title prefix and cap each collection.
+    # The previous unfiltered find({}) walked every saved title on every query.
     try:
         with db_connect() as conn:
+            prefix = re.escape(requested_key[:2]) if len(requested_key) >= 2 else ""
+            local_filter = {"title_base": {"$regex": "^" + prefix}} if prefix else {}
+            collections = []
             if hasattr(conn, "movies"):
-                for saved in conn.movies.find({}, {"title": 1, "title_base": 1, "year": 1, "caption": 1}):
-                    saved_title = (saved.get("title") or "").strip()
-                    if not saved_title and saved.get("caption"):
+                collections.append((conn.movies, {"title": 1, "title_base": 1, "year": 1, "caption": 1}))
+            if hasattr(conn, "suggestions"):
+                collections.append((conn.suggestions, {"title": 1, "year": 1}))
+            if hasattr(conn, "title_index"):
+                collections.append((conn.title_index, {"title": 1, "year": 1, "source": 1}))
+
+            for collection, projection in collections:
+                cursor = collection.find(local_filter, projection).sort("updated_at", -1).limit(250)
+                for item in cursor:
+                    if item.get("source") and str(item.get("source")).lower() in {"wikidata", "tavily", "internet"}:
+                        continue
+                    saved_title = (item.get("title") or "").strip()
+                    if not saved_title and item.get("caption"):
                         saved_title = next(
-                            (line.strip() for line in str(saved["caption"]).splitlines() if line.strip()), ""
+                            (line.strip() for line in str(item["caption"]).splitlines() if line.strip()), ""
                         )
                         saved_title = re.sub(r"<[^>]+>", "", saved_title).strip()
-                    saved_year = str(saved.get("year") or "")
+                    saved_year = str(item.get("year") or "")
                     if not saved_year:
                         year_match = re.search(r"\b((?:19|20)\d{2})\b", saved_title)
                         saved_year = year_match.group(1) if year_match else ""
-                    saved_key = str(saved.get("title_base") or normalize_movie_key(clean_search_title(saved_title)))
+                    saved_key = str(item.get("title_base") or normalize_movie_key(clean_search_title(saved_title)))
                     add_match(
                         clean_search_title(saved_title), saved_year, source_rank=2,
                         force_exact=bool(requested_key and saved_key == requested_key),
                     )
-            if hasattr(conn, "suggestions"):
-                for item in conn.suggestions.find({}, {"title": 1, "year": 1}):
-                    add_match(item.get("title"), item.get("year"), source_rank=2)
-            if hasattr(conn, "title_index"):
-                for item in conn.title_index.find({}, {"title": 1, "year": 1, "source": 1}):
-                    if str(item.get("source") or "").lower() in {"wikidata", "tavily", "internet"}:
-                        continue
-                    add_match(item.get("title"), item.get("year"), source_rank=2)
     except Exception as exc:
         log.warning("MongoDB title suggestions unavailable (%s)", type(exc).__name__)
 
@@ -1313,7 +1332,14 @@ async def find_matching_titles(query):
         key=lambda row: (row[0], row[1], row[2], row[3], row[4], row[5]),
         reverse=True,
     )
-    return [row[6] for row in ordered[:10]]
+    result = [row[6] for row in ordered[:10]]
+    _SUGGESTION_CACHE[cache_key] = (time.monotonic(), result)
+    if len(_SUGGESTION_CACHE) > 500:
+        cutoff = time.monotonic() - _SUGGESTION_CACHE_TTL
+        for key, value in list(_SUGGESTION_CACHE.items()):
+            if value[0] < cutoff:
+                _SUGGESTION_CACHE.pop(key, None)
+    return list(result)
 
 
 async def title_details(kind, item):
@@ -2259,22 +2285,35 @@ async def broadcast_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     blocked_count = 0
     deleted_count = 0
     failed_count = 0
-    for user_id in user_ids:
+    delivery_records = []
+    for index, user_id in enumerate(user_ids, start=1):
         try:
-            copied = await context.bot.copy_message(
-                chat_id=user_id,
-                from_chat_id=source.chat_id,
-                message_id=source.message_id,
-            )
-            with db_connect() as conn:
-                conn.broadcast_deliveries.insert_one({
-                    "source_chat_id": int(source.chat_id),
-                    "source_message_id": int(source.message_id),
-                    "user_id": int(user_id),
-                    "delivered_message_id": int(copied.message_id),
-                    "created_at": datetime.utcnow(),
-                })
+            try:
+                copied = await context.bot.copy_message(
+                    chat_id=user_id,
+                    from_chat_id=source.chat_id,
+                    message_id=source.message_id,
+                )
+            except RetryAfter as retry_error:
+                # Telegram explicitly tells us how long to wait; retry this recipient once.
+                await asyncio.sleep(float(retry_error.retry_after) + 0.5)
+                copied = await context.bot.copy_message(
+                    chat_id=user_id,
+                    from_chat_id=source.chat_id,
+                    message_id=source.message_id,
+                )
+            delivery_records.append({
+                "source_chat_id": int(source.chat_id),
+                "source_message_id": int(source.message_id),
+                "user_id": int(user_id),
+                "delivered_message_id": int(copied.message_id),
+                "created_at": datetime.utcnow(),
+            })
             sent_count += 1
+            if len(delivery_records) >= 50:
+                with db_connect() as conn:
+                    conn.broadcast_deliveries.insert_many(delivery_records, ordered=False)
+                delivery_records.clear()
         except Exception as exc:
             error_text = str(exc).casefold()
             if "blocked" in error_text and "bot" in error_text:
@@ -2287,6 +2326,24 @@ async def broadcast_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "Broadcast delivery failed: user_id=%s error=%s details=%s",
                 user_id, type(exc).__name__, str(exc)[:200],
             )
+
+        if index % 25 == 0:
+            try:
+                await status.edit_text(
+                    f"📢 Broadcast running...\n\n"
+                    f"Progress: {index}/{len(user_ids)}\n"
+                    f"Success: {sent_count} | Failed: {failed_count}"
+                )
+            except Exception:
+                pass
+
+    if delivery_records:
+        try:
+            with db_connect() as conn:
+                conn.broadcast_deliveries.insert_many(delivery_records, ordered=False)
+        except Exception:
+            log.exception("Could not save final broadcast delivery batch")
+            failed_count += len(delivery_records)
 
     elapsed = int(asyncio.get_running_loop().time() - started_at)
     elapsed_text = f"{elapsed // 60}m {elapsed % 60}s"
@@ -2428,7 +2485,7 @@ def _load_stats_snapshot():
     with db_connect() as conn:
         total_users = conn.users.count_documents({})
         total_groups = conn.groups.count_documents({}) if hasattr(conn, "groups") else 0
-        premium_users = conn.premium_users.count_documents({}) if hasattr(conn, "premium_users") else 0
+        premium_users = conn.premium_users.count_documents({"status": "active", "expires_at": {"$gt": datetime.utcnow()}}) if hasattr(conn, "premium_users") else 0
 
     snapshot = (total_users, total_groups, premium_users)
     _stats_cache["data"] = snapshot
@@ -2463,6 +2520,212 @@ async def stats_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await status_message.edit_text(
             "Stats ಪಡೆಯಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. Database ಪರಿಶೀಲಿಸಿ."
         )
+
+
+async def payments_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Show recent payment screenshots waiting for owner review."""
+    message = update.effective_message
+    user = update.effective_user
+    if not message or not user or user.id != OWNER_ID:
+        return
+    with db_connect() as conn:
+        requests = list(conn.payment_requests.find({"status": "pending"}).sort("created_at", -1).limit(25))
+    if not requests:
+        await reply_text_auto(message, "ಯಾವುದೇ pending payment ಇಲ್ಲ.")
+        return
+    lines = ["<b>💳 PENDING PAYMENTS</b>"]
+    for item in requests:
+        lines.append(
+            f"\nUser: <code>{int(item['user_id'])}</code> | "
+            f"Plan: <b>{html.escape(str(item.get('plan', 'unknown')).upper())}</b> | "
+            f"Request: <code>{str(item.get('_id'))}</code>"
+        )
+    lines.append("\nApprove: <code>/approve USER_ID</code>\nReject: <code>/reject USER_ID</code>")
+    await reply_text_auto(message, "\n".join(lines), parse_mode="HTML")
+
+
+async def payment_screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Attach a user's payment screenshot to their latest selected plan."""
+    message = update.effective_message
+    user = update.effective_user
+    if not message or not user or not message.photo:
+        return
+    with db_connect() as conn:
+        request = conn.payment_requests.find_one(
+            {"user_id": int(user.id), "status": "awaiting_screenshot"},
+            sort=[("created_at", -1)],
+        )
+        if request:
+            conn.payment_requests.update_one(
+                {"_id": request["_id"]},
+                {"$set": {
+                    "status": "pending",
+                    "screenshot_file_id": message.photo[-1].file_id,
+                    "submitted_at": datetime.utcnow(),
+                }},
+            )
+    if not request:
+        await private_non_text(update, context)
+        return
+    await reply_text_auto(
+        message,
+        "✅ Payment screenshot ಸ್ವೀಕರಿಸಲಾಗಿದೆ. Admin ಪರಿಶೀಲಿಸಿದ ನಂತರ plan activate ಆಗುತ್ತದೆ."
+    )
+    try:
+        await context.bot.send_message(
+            chat_id=OWNER_ID,
+            text=(
+                "💳 New payment screenshot received.\n"
+                f"User ID: <code>{user.id}</code>\n"
+                f"Plan: <b>{html.escape(str(request.get('plan', 'unknown')).upper())}</b>\n"
+                f"Approve: <code>/approve {user.id}</code>\n"
+                f"Reject: <code>/reject {user.id}</code>"
+            ),
+            parse_mode="HTML",
+        )
+        await context.bot.send_photo(
+            chat_id=OWNER_ID,
+            photo=message.photo[-1].file_id,
+            caption=f"Payment screenshot | User: {user.id}",
+        )
+    except Exception:
+        log.exception("Could not notify owner about payment screenshot user_id=%s", user.id)
+
+
+async def approve_payment_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    message = update.effective_message
+    user = update.effective_user
+    if not message or not user or user.id != OWNER_ID:
+        return
+    if not context.args:
+        await reply_text_auto(message, "ಬಳಕೆ: <code>/approve USER_ID</code>", parse_mode="HTML")
+        return
+    try:
+        target_id = int(context.args[0])
+    except ValueError:
+        await reply_text_auto(message, "ಸರಿಯಾದ Telegram User ID ನೀಡಿ.")
+        return
+    now = datetime.utcnow()
+    with db_connect() as conn:
+        request = conn.payment_requests.find_one(
+            {"user_id": target_id, "status": "pending"},
+            sort=[("submitted_at", -1)],
+        )
+        if not request:
+            await reply_text_auto(message, "ಈ User‌ಗೆ pending payment screenshot ಸಿಗಲಿಲ್ಲ.")
+            return
+        plan = request.get("plan", "premium")
+        current = conn.premium_users.find_one({"user_id": target_id}) or {}
+        current_expiry = current.get("expires_at")
+        base_time = current_expiry if current.get("status") == "active" and current_expiry and current_expiry > now else now
+        expires_at = base_time + timedelta(days=30)
+        conn.premium_users.update_one(
+            {"user_id": target_id},
+            {"$set": {
+                "user_id": target_id,
+                "plan": plan,
+                "activated_at": now,
+                "expires_at": expires_at,
+                "status": "active",
+            }},
+            upsert=True,
+        )
+        conn.payment_requests.update_one(
+            {"_id": request["_id"]},
+            {"$set": {"status": "approved", "reviewed_at": now, "reviewed_by": int(user.id)}},
+        )
+    await reply_text_auto(
+        message,
+        f"✅ {target_id} user‌ಗೆ {str(plan).upper()} 30 ದಿನಗಳವರೆಗೆ activate ಮಾಡಲಾಗಿದೆ."
+    )
+    try:
+        await context.bot.send_message(
+            chat_id=target_id,
+            text=f"✅ ನಿಮ್ಮ {str(plan).upper()} plan activate ಆಗಿದೆ. Validity: 30 days."
+        )
+    except Exception:
+        log.warning("Could not notify approved premium user_id=%s", target_id)
+
+
+async def reject_payment_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    message = update.effective_message
+    user = update.effective_user
+    if not message or not user or user.id != OWNER_ID:
+        return
+    if not context.args:
+        await reply_text_auto(message, "ಬಳಕೆ: <code>/reject USER_ID</code>", parse_mode="HTML")
+        return
+    try:
+        target_id = int(context.args[0])
+    except ValueError:
+        await reply_text_auto(message, "ಸರಿಯಾದ Telegram User ID ನೀಡಿ.")
+        return
+    with db_connect() as conn:
+        request = conn.payment_requests.find_one(
+            {"user_id": target_id, "status": "pending"},
+            sort=[("submitted_at", -1)],
+        )
+        if not request:
+            await reply_text_auto(message, "ಈ User‌ಗೆ pending payment screenshot ಸಿಗಲಿಲ್ಲ.")
+            return
+        conn.payment_requests.update_one(
+            {"_id": request["_id"]},
+            {"$set": {"status": "rejected", "reviewed_at": datetime.utcnow(), "reviewed_by": int(user.id)}},
+        )
+    await reply_text_auto(message, f"Payment request for {target_id} rejected.")
+    try:
+        await context.bot.send_message(
+            chat_id=target_id,
+            text="ನಿಮ್ಮ payment screenshot approve ಆಗಿಲ್ಲ. ದಯವಿಟ್ಟು admin ಅನ್ನು ಸಂಪರ್ಕಿಸಿ."
+        )
+    except Exception:
+        log.warning("Could not notify rejected payment user_id=%s", target_id)
+
+
+async def premium_status_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    message = update.effective_message
+    user = update.effective_user
+    if not message or not user or user.id != OWNER_ID:
+        return
+    if not context.args:
+        await reply_text_auto(message, "ಬಳಕೆ: <code>/premium USER_ID</code>", parse_mode="HTML")
+        return
+    try:
+        target_id = int(context.args[0])
+    except ValueError:
+        await reply_text_auto(message, "ಸರಿಯಾದ Telegram User ID ನೀಡಿ.")
+        return
+    with db_connect() as conn:
+        record = conn.premium_users.find_one({"user_id": target_id})
+    if not record:
+        await reply_text_auto(message, "ಈ User‌ಗೆ premium record ಇಲ್ಲ.")
+        return
+    expires = record.get("expires_at")
+    active = bool(record.get("status") == "active" and expires and expires > datetime.utcnow())
+    await reply_text_auto(
+        message,
+        f"User: <code>{target_id}</code>\nPlan: <b>{html.escape(str(record.get('plan', 'unknown')).upper())}</b>\n"
+        f"Status: <b>{'ACTIVE' if active else 'EXPIRED'}</b>\nExpires: <code>{expires or 'Unknown'}</code>",
+        parse_mode="HTML",
+    )
+
+
+async def revoke_premium_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    message = update.effective_message
+    user = update.effective_user
+    if not message or not user or user.id != OWNER_ID:
+        return
+    if not context.args:
+        await reply_text_auto(message, "ಬಳಕೆ: <code>/revoke USER_ID</code>", parse_mode="HTML")
+        return
+    try:
+        target_id = int(context.args[0])
+    except ValueError:
+        await reply_text_auto(message, "ಸರಿಯಾದ Telegram User ID ನೀಡಿ.")
+        return
+    with db_connect() as conn:
+        result = conn.premium_users.delete_one({"user_id": target_id})
+    await reply_text_auto(message, "Premium access record ತೆಗೆದುಹಾಕಲಾಗಿದೆ." if result.deleted_count else "Premium record ಸಿಗಲಿಲ್ಲ.")
 
 
 async def invite_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -2575,7 +2838,19 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.answer()
     action = query.data.split(":", 1)[1]
 
-    if action == "qr":
+    if action.startswith("qr"):
+        parts = action.split(":")
+        plan = parts[1] if len(parts) > 1 else ""
+        if plan not in {"premium", "vip"}:
+            await context.bot.send_message(chat_id=query.message.chat_id, text="ಮೊದಲು Premium ಅಥವಾ VIP plan ಆಯ್ಕೆಮಾಡಿ.")
+            return
+        with db_connect() as conn:
+            conn.payment_requests.insert_one({
+                "user_id": int(query.from_user.id),
+                "plan": plan,
+                "status": "awaiting_screenshot",
+                "created_at": datetime.utcnow(),
+            })
         qr_data = Path(__file__).with_name("payment_qr.png").read_bytes()
         qr_file = io.BytesIO(qr_data)
         qr_file.name = "payment_qr.png"
@@ -2889,6 +3164,11 @@ def main():
     app.add_handler(CommandHandler("mdb", mdb_command))
     app.add_handler(CommandHandler("invite", invite_command))
     app.add_handler(CommandHandler("stats", stats_command))
+    app.add_handler(CommandHandler("payments", payments_command))
+    app.add_handler(CommandHandler("approve", approve_payment_command))
+    app.add_handler(CommandHandler("reject", reject_payment_command))
+    app.add_handler(CommandHandler("premium", premium_status_command))
+    app.add_handler(CommandHandler("revoke", revoke_premium_command))
     app.add_handler(MessageHandler(filters.ChatType.GROUPS, track_group), group=-6)
     app.add_handler(ChatMemberHandler(track_bot_membership, ChatMemberHandler.MY_CHAT_MEMBER), group=-6)
     app.add_handler(CommandHandler("broadcast", broadcast_command))
@@ -2898,6 +3178,7 @@ def main():
     app.add_handler(CallbackQueryHandler(source_dump_callback, pattern=r"^sd:"))
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.FORWARDED, accept_source_forward), group=-1)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND, private_reply))
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.PHOTO, payment_screenshot), group=0)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & ~filters.TEXT & ~filters.COMMAND, private_non_text))
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & filters.REPLY, source_discussion_reply), group=-1)
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & filters.TEXT & ~filters.COMMAND, group_check), group=0)
