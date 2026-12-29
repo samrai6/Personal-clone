@@ -2649,7 +2649,7 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if action == "qr":
         selected_plan = context.user_data.get("pending_payment_plan")
         if selected_plan not in {"premium", "vip"}:
-            await query.answer("ಮೊದಲು Premium ಅಥವಾ VIP plan ಆಯ್ಕೆಮಾಡಿ.", show_alert=True)
+            await query.message.reply_text("ಮೊದಲು Premium ಅಥವಾ VIP plan ಆಯ್ಕೆಮಾಡಿ.")
             return
         qr_path = Path(__file__).with_name("payment_qr.png")
         if not qr_path.is_file():
