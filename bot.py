@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime
+from datetime import datetime, timedelta
 import base64
 import html
 import io
@@ -189,6 +189,8 @@ class MongoDatabaseConnection:
         self.groups.create_index("chat_id", unique=True)
         self.premium_users = self.db["premium_users"]
         self.premium_users.create_index("user_id", unique=True)
+        self.payment_requests = self.db["payment_requests"]
+        self.payment_requests.create_index([("user_id", 1), ("status", 1), ("created_at", -1)])
 
     def execute(self, sql, params=()):
         normalized = " ".join(sql.lower().split())
@@ -820,7 +822,7 @@ def start_keyboard(is_owner=False):
 def plan_keyboard(plan):
     rows = []
     if plan in {"premium", "vip"}:
-        rows.append([InlineKeyboardButton("💳 Payment QR", callback_data="plan:qr", style="primary")])
+        rows.append([InlineKeyboardButton("💳 Payment QR", callback_data=f"plan:qr:{plan}", style="primary")])
     rows.append([InlineKeyboardButton("⬅️ Back", callback_data="plan:home", style="danger")])
     return InlineKeyboardMarkup(rows)
 
@@ -2518,6 +2520,209 @@ async def stats_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
 
 
+async def payments_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Show recent payment screenshots waiting for owner review."""
+    message = update.effective_message
+    user = update.effective_user
+    if not message or not user or user.id != OWNER_ID:
+        return
+    with db_connect() as conn:
+        requests = list(conn.payment_requests.find({"status": "pending"}).sort("created_at", -1).limit(25))
+    if not requests:
+        await reply_text_auto(message, "ಯಾವುದೇ pending payment ಇಲ್ಲ.")
+        return
+    lines = ["<b>💳 PENDING PAYMENTS</b>"]
+    for item in requests:
+        lines.append(
+            f"\nUser: <code>{int(item['user_id'])}</code> | "
+            f"Plan: <b>{html.escape(str(item.get('plan', 'unknown')).upper())}</b> | "
+            f"Request: <code>{str(item.get('_id'))}</code>"
+        )
+    lines.append("\nApprove: <code>/approve USER_ID</code>\nReject: <code>/reject USER_ID</code>")
+    await reply_text_auto(message, "\n".join(lines), parse_mode="HTML")
+
+
+async def payment_screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Attach a user's payment screenshot to their latest selected plan."""
+    message = update.effective_message
+    user = update.effective_user
+    if not message or not user or not message.photo:
+        return
+    with db_connect() as conn:
+        request = conn.payment_requests.find_one(
+            {"user_id": int(user.id), "status": "awaiting_screenshot"},
+            sort=[("created_at", -1)],
+        )
+        if request:
+            conn.payment_requests.update_one(
+                {"_id": request["_id"]},
+                {"$set": {
+                    "status": "pending",
+                    "screenshot_file_id": message.photo[-1].file_id,
+                    "submitted_at": datetime.utcnow(),
+                }},
+            )
+    if not request:
+        await private_non_text(update, context)
+        return
+    await reply_text_auto(
+        message,
+        "✅ Payment screenshot ಸ್ವೀಕರಿಸಲಾಗಿದೆ. Admin ಪರಿಶೀಲಿಸಿದ ನಂತರ plan activate ಆಗುತ್ತದೆ."
+    )
+    try:
+        await context.bot.send_message(
+            chat_id=OWNER_ID,
+            text=(
+                "💳 New payment screenshot received.\n"
+                f"User ID: <code>{user.id}</code>\n"
+                f"Plan: <b>{html.escape(str(request.get('plan', 'unknown')).upper())}</b>\n"
+                f"Approve: <code>/approve {user.id}</code>\n"
+                f"Reject: <code>/reject {user.id}</code>"
+            ),
+            parse_mode="HTML",
+        )
+        await context.bot.send_photo(
+            chat_id=OWNER_ID,
+            photo=message.photo[-1].file_id,
+            caption=f"Payment screenshot | User: {user.id}",
+        )
+    except Exception:
+        log.exception("Could not notify owner about payment screenshot user_id=%s", user.id)
+
+
+async def approve_payment_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    message = update.effective_message
+    user = update.effective_user
+    if not message or not user or user.id != OWNER_ID:
+        return
+    if not context.args:
+        await reply_text_auto(message, "ಬಳಕೆ: <code>/approve USER_ID</code>", parse_mode="HTML")
+        return
+    try:
+        target_id = int(context.args[0])
+    except ValueError:
+        await reply_text_auto(message, "ಸರಿಯಾದ Telegram User ID ನೀಡಿ.")
+        return
+    now = datetime.utcnow()
+    with db_connect() as conn:
+        request = conn.payment_requests.find_one(
+            {"user_id": target_id, "status": "pending"},
+            sort=[("submitted_at", -1)],
+        )
+        if not request:
+            await reply_text_auto(message, "ಈ User‌ಗೆ pending payment screenshot ಸಿಗಲಿಲ್ಲ.")
+            return
+        plan = request.get("plan", "premium")
+        expires_at = now + timedelta(days=30)
+        conn.premium_users.update_one(
+            {"user_id": target_id},
+            {"$set": {
+                "user_id": target_id,
+                "plan": plan,
+                "activated_at": now,
+                "expires_at": expires_at,
+                "status": "active",
+            }},
+            upsert=True,
+        )
+        conn.payment_requests.update_one(
+            {"_id": request["_id"]},
+            {"$set": {"status": "approved", "reviewed_at": now, "reviewed_by": int(user.id)}},
+        )
+    await reply_text_auto(
+        message,
+        f"✅ {target_id} user‌ಗೆ {str(plan).upper()} 30 ದಿನಗಳವರೆಗೆ activate ಮಾಡಲಾಗಿದೆ."
+    )
+    try:
+        await context.bot.send_message(
+            chat_id=target_id,
+            text=f"✅ ನಿಮ್ಮ {str(plan).upper()} plan activate ಆಗಿದೆ. Validity: 30 days."
+        )
+    except Exception:
+        log.warning("Could not notify approved premium user_id=%s", target_id)
+
+
+async def reject_payment_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    message = update.effective_message
+    user = update.effective_user
+    if not message or not user or user.id != OWNER_ID:
+        return
+    if not context.args:
+        await reply_text_auto(message, "ಬಳಕೆ: <code>/reject USER_ID</code>", parse_mode="HTML")
+        return
+    try:
+        target_id = int(context.args[0])
+    except ValueError:
+        await reply_text_auto(message, "ಸರಿಯಾದ Telegram User ID ನೀಡಿ.")
+        return
+    with db_connect() as conn:
+        request = conn.payment_requests.find_one(
+            {"user_id": target_id, "status": "pending"},
+            sort=[("submitted_at", -1)],
+        )
+        if not request:
+            await reply_text_auto(message, "ಈ User‌ಗೆ pending payment screenshot ಸಿಗಲಿಲ್ಲ.")
+            return
+        conn.payment_requests.update_one(
+            {"_id": request["_id"]},
+            {"$set": {"status": "rejected", "reviewed_at": datetime.utcnow(), "reviewed_by": int(user.id)}},
+        )
+    await reply_text_auto(message, f"Payment request for {target_id} rejected.")
+    try:
+        await context.bot.send_message(
+            chat_id=target_id,
+            text="ನಿಮ್ಮ payment screenshot approve ಆಗಿಲ್ಲ. ದಯವಿಟ್ಟು admin ಅನ್ನು ಸಂಪರ್ಕಿಸಿ."
+        )
+    except Exception:
+        log.warning("Could not notify rejected payment user_id=%s", target_id)
+
+
+async def premium_status_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    message = update.effective_message
+    user = update.effective_user
+    if not message or not user or user.id != OWNER_ID:
+        return
+    if not context.args:
+        await reply_text_auto(message, "ಬಳಕೆ: <code>/premium USER_ID</code>", parse_mode="HTML")
+        return
+    try:
+        target_id = int(context.args[0])
+    except ValueError:
+        await reply_text_auto(message, "ಸರಿಯಾದ Telegram User ID ನೀಡಿ.")
+        return
+    with db_connect() as conn:
+        record = conn.premium_users.find_one({"user_id": target_id})
+    if not record:
+        await reply_text_auto(message, "ಈ User‌ಗೆ premium record ಇಲ್ಲ.")
+        return
+    expires = record.get("expires_at")
+    active = bool(record.get("status") == "active" and expires and expires > datetime.utcnow())
+    await reply_text_auto(
+        message,
+        f"User: <code>{target_id}</code>\nPlan: <b>{html.escape(str(record.get('plan', 'unknown')).upper())}</b>\n"
+        f"Status: <b>{'ACTIVE' if active else 'EXPIRED'}</b>\nExpires: <code>{expires or 'Unknown'}</code>",
+        parse_mode="HTML",
+    )
+
+
+async def revoke_premium_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    message = update.effective_message
+    user = update.effective_user
+    if not message or not user or user.id != OWNER_ID:
+        return
+    if not context.args:
+        await reply_text_auto(message, "ಬಳಕೆ: <code>/revoke USER_ID</code>", parse_mode="HTML")
+        return
+    try:
+        target_id = int(context.args[0])
+    except ValueError:
+        await reply_text_auto(message, "ಸರಿಯಾದ Telegram User ID ನೀಡಿ.")
+        return
+    with db_connect() as conn:
+        result = conn.premium_users.delete_one({"user_id": target_id})
+    await reply_text_auto(message, "Premium access record ತೆಗೆದುಹಾಕಲಾಗಿದೆ." if result.deleted_count else "Premium record ಸಿಗಲಿಲ್ಲ.")
+
+
 async def invite_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Create and send an invite link for a target chat where this bot is an admin."""
     message = update.effective_message
@@ -2628,7 +2833,19 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.answer()
     action = query.data.split(":", 1)[1]
 
-    if action == "qr":
+    if action.startswith("qr"):
+        parts = action.split(":")
+        plan = parts[1] if len(parts) > 1 else ""
+        if plan not in {"premium", "vip"}:
+            await query.answer("ಮೊದಲು Premium ಅಥವಾ VIP plan ಆಯ್ಕೆಮಾಡಿ.", show_alert=True)
+            return
+        with db_connect() as conn:
+            conn.payment_requests.insert_one({
+                "user_id": int(query.from_user.id),
+                "plan": plan,
+                "status": "awaiting_screenshot",
+                "created_at": datetime.utcnow(),
+            })
         qr_data = Path(__file__).with_name("payment_qr.png").read_bytes()
         qr_file = io.BytesIO(qr_data)
         qr_file.name = "payment_qr.png"
@@ -2942,6 +3159,11 @@ def main():
     app.add_handler(CommandHandler("mdb", mdb_command))
     app.add_handler(CommandHandler("invite", invite_command))
     app.add_handler(CommandHandler("stats", stats_command))
+    app.add_handler(CommandHandler("payments", payments_command))
+    app.add_handler(CommandHandler("approve", approve_payment_command))
+    app.add_handler(CommandHandler("reject", reject_payment_command))
+    app.add_handler(CommandHandler("premium", premium_status_command))
+    app.add_handler(CommandHandler("revoke", revoke_premium_command))
     app.add_handler(MessageHandler(filters.ChatType.GROUPS, track_group), group=-6)
     app.add_handler(ChatMemberHandler(track_bot_membership, ChatMemberHandler.MY_CHAT_MEMBER), group=-6)
     app.add_handler(CommandHandler("broadcast", broadcast_command))
@@ -2951,6 +3173,7 @@ def main():
     app.add_handler(CallbackQueryHandler(source_dump_callback, pattern=r"^sd:"))
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.FORWARDED, accept_source_forward), group=-1)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND, private_reply))
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.PHOTO, payment_screenshot), group=0)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & ~filters.TEXT & ~filters.COMMAND, private_non_text))
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & filters.REPLY, source_discussion_reply), group=-1)
     app.add_handler(MessageHandler(filters.ChatType.GROUPS & filters.TEXT & ~filters.COMMAND, group_check), group=0)
