@@ -17,6 +17,7 @@ from difflib import SequenceMatcher
 import httpx
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update, ReactionTypeEmoji
 from telegram.ext import ApplicationBuilder, CallbackQueryHandler, ChatMemberHandler, CommandHandler, MessageHandler, ContextTypes, filters
+from telegram.error import RetryAfter
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -121,6 +122,8 @@ LANGUAGE = "en-US"
 _HTTP_CLIENT = None
 _API_CACHE = {}
 _API_CACHE_TTL = 180
+_SUGGESTION_CACHE = {}
+_SUGGESTION_CACHE_TTL = 45
 COUNTRY = "IN"
 
 
@@ -184,8 +187,6 @@ class MongoDatabaseConnection:
         self.broadcast_deliveries.create_index([("source_chat_id", 1), ("source_message_id", 1)])
         self.groups = self.db["bot_groups"]
         self.groups.create_index("chat_id", unique=True)
-        self.premium_users = self.db["premium_users"]
-        self.premium_users.create_index("user_id", unique=True)
 
     def execute(self, sql, params=()):
         normalized = " ".join(sql.lower().split())
@@ -1193,8 +1194,32 @@ def movie_search_queries(query):
     return queries or [original]
 
 
+def _load_local_title_records(requested_key):
+    """Fetch a bounded set of local title records without blocking the event loop."""
+    records = []
+    with db_connect() as conn:
+        prefix = re.escape(requested_key[:2]) if len(requested_key) >= 2 else ""
+        local_filter = {"title_base": {"$regex": "^" + prefix}} if prefix else {}
+        collections = []
+        if hasattr(conn, "movies"):
+            collections.append((conn.movies, {"title": 1, "title_base": 1, "year": 1, "caption": 1}))
+        if hasattr(conn, "suggestions"):
+            collections.append((conn.suggestions, {"title": 1, "year": 1}))
+        if hasattr(conn, "title_index"):
+            collections.append((conn.title_index, {"title": 1, "year": 1, "source": 1}))
+        for collection, projection in collections:
+            records.extend(collection.find(local_filter, projection).limit(250))
+    return records
+
+
 async def find_matching_titles(query):
-    """Combine suggestions in provider order: TMDb, local MongoDB, then OMDb."""
+    """Combine TMDb, indexed local titles and OMDb suggestions with a short cache."""
+    cache_key = normalize_movie_key(query)
+    cached = _SUGGESTION_CACHE.get(cache_key)
+    now = time.monotonic()
+    if cached and now - cached[0] < _SUGGESTION_CACHE_TTL:
+        return list(cached[1])
+
     matches = {}
     search_queries = movie_search_queries(query)
     search_title = search_queries[0]
@@ -1268,34 +1293,27 @@ async def find_matching_titles(query):
                 except Exception as exc:
                     log.warning("TMDb suggestion search unavailable for %s (%s)", kind, type(exc).__name__)
 
-    # 2) MongoDB records: saved movie channel, suggestion channel, then indexed titles.
+    # 2) Load bounded, indexed local records in a worker thread.
     try:
-        with db_connect() as conn:
-            if hasattr(conn, "movies"):
-                for saved in conn.movies.find({}, {"title": 1, "title_base": 1, "year": 1, "caption": 1}):
-                    saved_title = (saved.get("title") or "").strip()
-                    if not saved_title and saved.get("caption"):
-                        saved_title = next(
-                            (line.strip() for line in str(saved["caption"]).splitlines() if line.strip()), ""
-                        )
-                        saved_title = re.sub(r"<[^>]+>", "", saved_title).strip()
-                    saved_year = str(saved.get("year") or "")
-                    if not saved_year:
-                        year_match = re.search(r"\b((?:19|20)\d{2})\b", saved_title)
-                        saved_year = year_match.group(1) if year_match else ""
-                    saved_key = str(saved.get("title_base") or normalize_movie_key(clean_search_title(saved_title)))
-                    add_match(
-                        clean_search_title(saved_title), saved_year, source_rank=2,
-                        force_exact=bool(requested_key and saved_key == requested_key),
-                    )
-            if hasattr(conn, "suggestions"):
-                for item in conn.suggestions.find({}, {"title": 1, "year": 1}):
-                    add_match(item.get("title"), item.get("year"), source_rank=2)
-            if hasattr(conn, "title_index"):
-                for item in conn.title_index.find({}, {"title": 1, "year": 1, "source": 1}):
-                    if str(item.get("source") or "").lower() in {"wikidata", "tavily", "internet"}:
-                        continue
-                    add_match(item.get("title"), item.get("year"), source_rank=2)
+        local_records = await asyncio.to_thread(_load_local_title_records, requested_key)
+        for item in local_records:
+            if str(item.get("source") or "").lower() in {"wikidata", "tavily", "internet"}:
+                continue
+            saved_title = (item.get("title") or "").strip()
+            if not saved_title and item.get("caption"):
+                saved_title = next(
+                    (line.strip() for line in str(item["caption"]).splitlines() if line.strip()), ""
+                )
+                saved_title = re.sub(r"<[^>]+>", "", saved_title).strip()
+            saved_year = str(item.get("year") or "")
+            if not saved_year:
+                year_match = re.search(r"\b((?:19|20)\d{2})\b", saved_title)
+                saved_year = year_match.group(1) if year_match else ""
+            saved_key = str(item.get("title_base") or normalize_movie_key(clean_search_title(saved_title)))
+            add_match(
+                clean_search_title(saved_title), saved_year, source_rank=2,
+                force_exact=bool(requested_key and saved_key == requested_key),
+            )
     except Exception as exc:
         log.warning("MongoDB title suggestions unavailable (%s)", type(exc).__name__)
 
@@ -1313,7 +1331,14 @@ async def find_matching_titles(query):
         key=lambda row: (row[0], row[1], row[2], row[3], row[4], row[5]),
         reverse=True,
     )
-    return [row[6] for row in ordered[:10]]
+    result = [row[6] for row in ordered[:10]]
+    _SUGGESTION_CACHE[cache_key] = (time.monotonic(), result)
+    if len(_SUGGESTION_CACHE) > 500:
+        cutoff = time.monotonic() - _SUGGESTION_CACHE_TTL
+        for key, value in list(_SUGGESTION_CACHE.items()):
+            if value[0] < cutoff:
+                _SUGGESTION_CACHE.pop(key, None)
+    return list(result)
 
 
 async def title_details(kind, item):
@@ -2123,6 +2148,30 @@ async def private_non_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not message or update.effective_user.id != message.from_user.id:
         return
 
+    # Payment screenshots go to the owner for manual review. This bot never activates plans.
+    pending_plan = context.user_data.get("pending_payment_plan")
+    if message.chat.type == "private" and message.photo and pending_plan in {"premium", "vip"}:
+        try:
+            await context.bot.send_photo(
+                chat_id=OWNER_ID,
+                photo=message.photo[-1].file_id,
+                caption=(
+                    "💳 Payment screenshot received\n"
+                    f"User ID: {message.from_user.id}\n"
+                    f"Plan: {pending_plan.upper()}\n"
+                    "Verify payment manually, then activate access in the separate file bot."
+                ),
+            )
+            await reply_text_auto(
+                message,
+                "✅ Payment screenshot adminಗೆ ಕಳುಹಿಸಲಾಗಿದೆ. ಪರಿಶೀಲನೆಯ ನಂತರ access ಅನ್ನು ಪ್ರತ್ಯೇಕ File Botನಲ್ಲಿ manually activate ಮಾಡಲಾಗುತ್ತದೆ.",
+            )
+            context.user_data.pop("pending_payment_plan", None)
+        except Exception:
+            log.exception("Payment screenshot forwarding failed: user_id=%s", message.from_user.id)
+            await reply_text_auto(message, "Screenshot ಕಳುಹಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.")
+        return
+
     # Nathasha-style Photo + Caption -> ask for a link and place it on line 2.
     if message.chat.type == "private" and message.photo:
         caption_lines = [
@@ -2259,22 +2308,34 @@ async def broadcast_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     blocked_count = 0
     deleted_count = 0
     failed_count = 0
-    for user_id in user_ids:
+    delivery_records = []
+    for index, user_id in enumerate(user_ids, start=1):
         try:
-            copied = await context.bot.copy_message(
-                chat_id=user_id,
-                from_chat_id=source.chat_id,
-                message_id=source.message_id,
-            )
-            with db_connect() as conn:
-                conn.broadcast_deliveries.insert_one({
-                    "source_chat_id": int(source.chat_id),
-                    "source_message_id": int(source.message_id),
-                    "user_id": int(user_id),
-                    "delivered_message_id": int(copied.message_id),
-                    "created_at": datetime.utcnow(),
-                })
+            try:
+                copied = await context.bot.copy_message(
+                    chat_id=user_id,
+                    from_chat_id=source.chat_id,
+                    message_id=source.message_id,
+                )
+            except RetryAfter as retry_error:
+                await asyncio.sleep(float(retry_error.retry_after) + 0.5)
+                copied = await context.bot.copy_message(
+                    chat_id=user_id,
+                    from_chat_id=source.chat_id,
+                    message_id=source.message_id,
+                )
+            delivery_records.append({
+                "source_chat_id": int(source.chat_id),
+                "source_message_id": int(source.message_id),
+                "user_id": int(user_id),
+                "delivered_message_id": int(copied.message_id),
+                "created_at": datetime.utcnow(),
+            })
             sent_count += 1
+            if len(delivery_records) >= 50:
+                with db_connect() as conn:
+                    conn.broadcast_deliveries.insert_many(delivery_records, ordered=False)
+                delivery_records.clear()
         except Exception as exc:
             error_text = str(exc).casefold()
             if "blocked" in error_text and "bot" in error_text:
@@ -2287,6 +2348,22 @@ async def broadcast_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "Broadcast delivery failed: user_id=%s error=%s details=%s",
                 user_id, type(exc).__name__, str(exc)[:200],
             )
+        if index % 25 == 0:
+            try:
+                await status.edit_text(
+                    f"📢 Broadcast running...\nProgress: {index}/{len(user_ids)}\n"
+                    f"Success: {sent_count} | Failed: {failed_count}"
+                )
+            except Exception:
+                pass
+
+    if delivery_records:
+        try:
+            with db_connect() as conn:
+                conn.broadcast_deliveries.insert_many(delivery_records, ordered=False)
+        except Exception:
+            log.exception("Could not save final broadcast delivery batch")
+            failed_count += len(delivery_records)
 
     elapsed = int(asyncio.get_running_loop().time() - started_at)
     elapsed_text = f"{elapsed // 60}m {elapsed % 60}s"
@@ -2428,9 +2505,7 @@ def _load_stats_snapshot():
     with db_connect() as conn:
         total_users = conn.users.count_documents({})
         total_groups = conn.groups.count_documents({}) if hasattr(conn, "groups") else 0
-        premium_users = conn.premium_users.count_documents({}) if hasattr(conn, "premium_users") else 0
-
-    snapshot = (total_users, total_groups, premium_users)
+    snapshot = (total_users, total_groups)
     _stats_cache["data"] = snapshot
     _stats_cache["created_at"] = now
     return snapshot
@@ -2448,14 +2523,13 @@ async def stats_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         message, "⏳ <b>Stats ಲೋಡ್ ಆಗುತ್ತಿದೆ...</b>", parse_mode="HTML"
     )
     try:
-        total_users, total_groups, premium_users = await asyncio.to_thread(
+        total_users, total_groups = await asyncio.to_thread(
             _load_stats_snapshot
         )
         await status_message.edit_text(
             "📊 <b>BOT STATISTICS</b>\n\n"
             f"» ᴛᴏᴛᴀʟ ᴜsᴇʀs - <b>{total_users}</b>\n"
-            f"» ᴛᴏᴛᴀʟ ɢʀᴏᴜᴘs - <b>{total_groups}</b>\n"
-            f"» ᴘʀᴇᴍɪᴜᴍ ᴜsᴇʀs - <b>{premium_users}</b>",
+            f"» ᴛᴏᴛᴀʟ ɢʀᴏᴜᴘs - <b>{total_groups}</b>",
             parse_mode="HTML",
         )
     except Exception:
@@ -2576,7 +2650,15 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     action = query.data.split(":", 1)[1]
 
     if action == "qr":
-        qr_data = Path(__file__).with_name("payment_qr.png").read_bytes()
+        selected_plan = context.user_data.get("pending_payment_plan")
+        if selected_plan not in {"premium", "vip"}:
+            await query.message.reply_text("ಮೊದಲು Premium ಅಥವಾ VIP plan ಆಯ್ಕೆಮಾಡಿ.")
+            return
+        qr_path = Path(__file__).with_name("payment_qr.png")
+        if not qr_path.is_file():
+            await query.message.reply_text("Payment QR file ಸಿಗಲಿಲ್ಲ. Adminಗೆ ತಿಳಿಸಿ.")
+            return
+        qr_data = qr_path.read_bytes()
         qr_file = io.BytesIO(qr_data)
         qr_file.name = "payment_qr.png"
         await context.bot.send_photo(
@@ -2586,8 +2668,9 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     "<b>💳 PAYMENT QR CODE | ಪೇಮೆಂಟ್ QR ಕೋಡ್</b>\n\n"
                     "Scan the QR code to pay. – ಪಾವತಿಸಲು QR ಕೋಡ್ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ.\n"
                     "<b>UPI ID:</b> <code>BHARATPE2L0Q0H1M2C59243@unitype</code>\n\n"
-                    "After payment, send the screenshot to this bot. The admin will verify it and activate your plan for 30 days.\n"
-                    "ಪೇಮೆಂಟ್ ಮಾಡಿದ ನಂತರ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಅನ್ನು ಬಾಟ್‌ಗೆ ಕಳುಹಿಸಿ. ಅಡ್ಮಿನ್ ಪರಿಶೀಲಿಸಿದ ನಂತರ ನಿಮ್ಮ ಪ್ಲಾನ್ 30 ದಿನಗಳವರೆಗೆ ಆಕ್ಟಿವೇಟ್ ಆಗುತ್ತದೆ."
+                    f"Selected Plan: <b>{selected_plan.upper()}</b>\n\n"
+                    "After payment, send the screenshot here. The admin will verify it and manually activate access in the separate file bot.\n"
+                    "ಪಾವತಿ ಮಾಡಿದ ನಂತರ ಸ್ಕ್ರೀನ್‌ಶಾಟ್ ಕಳುಹಿಸಿ. ಅಡ್ಮಿನ್ ಪರಿಶೀಲಿಸಿ ಪ್ರತ್ಯೇಕ File Botನಲ್ಲಿ access ಅನ್ನು manually activate ಮಾಡುತ್ತಾರೆ."
                 ),
                 parse_mode="HTML",
                 reply_markup=InlineKeyboardMarkup([
@@ -2643,6 +2726,10 @@ async def plan_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     }
     if action not in plans:
         return
+    if action in {"premium", "vip"}:
+        context.user_data["pending_payment_plan"] = action
+    else:
+        context.user_data.pop("pending_payment_plan", None)
     await query.edit_message_text(
         plans[action],
         parse_mode="HTML",
