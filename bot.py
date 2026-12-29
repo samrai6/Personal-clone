@@ -1196,6 +1196,24 @@ def movie_search_queries(query):
     return queries or [original]
 
 
+def _load_local_title_records(requested_key):
+    """Fetch a bounded set of local title records without blocking the event loop."""
+    records = []
+    with db_connect() as conn:
+        prefix = re.escape(requested_key[:2]) if len(requested_key) >= 2 else ""
+        local_filter = {"title_base": {"$regex": "^" + prefix}} if prefix else {}
+        collections = []
+        if hasattr(conn, "movies"):
+            collections.append((conn.movies, {"title": 1, "title_base": 1, "year": 1, "caption": 1}))
+        if hasattr(conn, "suggestions"):
+            collections.append((conn.suggestions, {"title": 1, "year": 1}))
+        if hasattr(conn, "title_index"):
+            collections.append((conn.title_index, {"title": 1, "year": 1, "source": 1}))
+        for collection, projection in collections:
+            records.extend(collection.find(local_filter, projection).limit(250))
+    return records
+
+
 async def find_matching_titles(query):
     """Combine TMDb, indexed local titles and OMDb suggestions with a short cache."""
     cache_key = normalize_movie_key(query)
@@ -1277,39 +1295,27 @@ async def find_matching_titles(query):
                 except Exception as exc:
                     log.warning("TMDb suggestion search unavailable for %s (%s)", kind, type(exc).__name__)
 
-    # 2) Restrict MongoDB reads to an indexed title prefix and a hard cap.
-    # The old unfiltered find({}) scanned every saved title on each query.
+    # 2) Load bounded, indexed local records in a worker thread.
     try:
-        with db_connect() as conn:
-            prefix = re.escape(requested_key[:2]) if len(requested_key) >= 2 else ""
-            local_filter = {"title_base": {"$regex": "^" + prefix}} if prefix else {}
-            collections = []
-            if hasattr(conn, "movies"):
-                collections.append((conn.movies, {"title": 1, "title_base": 1, "year": 1, "caption": 1}))
-            if hasattr(conn, "suggestions"):
-                collections.append((conn.suggestions, {"title": 1, "year": 1}))
-            if hasattr(conn, "title_index"):
-                collections.append((conn.title_index, {"title": 1, "year": 1, "source": 1}))
-
-            for collection, projection in collections:
-                for item in collection.find(local_filter, projection).limit(250):
-                    if str(item.get("source") or "").lower() in {"wikidata", "tavily", "internet"}:
-                        continue
-                    saved_title = (item.get("title") or "").strip()
-                    if not saved_title and item.get("caption"):
-                        saved_title = next(
-                            (line.strip() for line in str(item["caption"]).splitlines() if line.strip()), ""
-                        )
-                        saved_title = re.sub(r"<[^>]+>", "", saved_title).strip()
-                    saved_year = str(item.get("year") or "")
-                    if not saved_year:
-                        year_match = re.search(r"\b((?:19|20)\d{2})\b", saved_title)
-                        saved_year = year_match.group(1) if year_match else ""
-                    saved_key = str(item.get("title_base") or normalize_movie_key(clean_search_title(saved_title)))
-                    add_match(
-                        clean_search_title(saved_title), saved_year, source_rank=2,
-                        force_exact=bool(requested_key and saved_key == requested_key),
-                    )
+        local_records = await asyncio.to_thread(_load_local_title_records, requested_key)
+        for item in local_records:
+            if str(item.get("source") or "").lower() in {"wikidata", "tavily", "internet"}:
+                continue
+            saved_title = (item.get("title") or "").strip()
+            if not saved_title and item.get("caption"):
+                saved_title = next(
+                    (line.strip() for line in str(item["caption"]).splitlines() if line.strip()), ""
+                )
+                saved_title = re.sub(r"<[^>]+>", "", saved_title).strip()
+            saved_year = str(item.get("year") or "")
+            if not saved_year:
+                year_match = re.search(r"\b((?:19|20)\d{2})\b", saved_title)
+                saved_year = year_match.group(1) if year_match else ""
+            saved_key = str(item.get("title_base") or normalize_movie_key(clean_search_title(saved_title)))
+            add_match(
+                clean_search_title(saved_title), saved_year, source_rank=2,
+                force_exact=bool(requested_key and saved_key == requested_key),
+            )
     except Exception as exc:
         log.warning("MongoDB title suggestions unavailable (%s)", type(exc).__name__)
 
