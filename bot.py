@@ -10,6 +10,7 @@ import re
 import random
 import sqlite3
 import time
+import threading
 import unicodedata
 from pathlib import Path
 from difflib import SequenceMatcher
@@ -121,6 +122,10 @@ LANGUAGE = "en-US"
 _HTTP_CLIENT = None
 _API_CACHE = {}
 _API_CACHE_TTL = 180
+_API_INFLIGHT = {}
+_MONGO_CLIENT = None
+_MONGO_CLIENT_LOCK = threading.Lock()
+_MONGO_INDEXES_READY = False
 COUNTRY = "IN"
 
 
@@ -160,32 +165,76 @@ class MongoCursor:
         return None
 
 
+def get_mongo_client():
+    """Return one process-wide, thread-safe MongoDB client with a bounded pool."""
+    global _MONGO_CLIENT
+    if _MONGO_CLIENT is None:
+        with _MONGO_CLIENT_LOCK:
+            if _MONGO_CLIENT is None:
+                from pymongo import MongoClient
+                _MONGO_CLIENT = MongoClient(
+                    MONGODB_URI,
+                    appname="PersonalCloneBot",
+                    maxPoolSize=50,
+                    minPoolSize=2,
+                    maxConnecting=8,
+                    waitQueueTimeoutMS=5000,
+                    serverSelectionTimeoutMS=5000,
+                    connectTimeoutMS=5000,
+                    socketTimeoutMS=10000,
+                    retryWrites=True,
+                )
+    return _MONGO_CLIENT
+
+
+def ensure_mongo_indexes():
+    """Create indexes once at startup, never on every database operation."""
+    global _MONGO_INDEXES_READY
+    if _MONGO_INDEXES_READY or not MONGODB_URI:
+        return
+    with _MONGO_CLIENT_LOCK:
+        if _MONGO_INDEXES_READY:
+            return
+        client = get_mongo_client()
+        client.admin.command("ping")
+        db = client[MONGODB_NAME]
+        db["settings"].create_index("key", unique=True)
+        db["relay_map"].create_index("source_message_id", unique=True)
+        db["movie_posts"].create_index([("title_base", 1), ("year", 1)])
+        db["movie_posts"].create_index([("channel_id", 1), ("message_id", 1)])
+        db["title_index"].create_index([("title_base", 1), ("year", 1)], unique=True)
+        db["suggestion_titles"].create_index([("title_base", 1), ("year", 1)], unique=True)
+        db["bot_users"].create_index("user_id", unique=True)
+        db["broadcast_deliveries"].create_index([("source_chat_id", 1), ("source_message_id", 1)])
+        db["groups"].create_index("chat_id", unique=True)
+        db["premium_users"].create_index("user_id", unique=True)
+        _MONGO_INDEXES_READY = True
+
+
+def close_mongo_client():
+    """Close the shared MongoDB connection pool during graceful shutdown."""
+    global _MONGO_CLIENT, _MONGO_INDEXES_READY
+    with _MONGO_CLIENT_LOCK:
+        if _MONGO_CLIENT is not None:
+            _MONGO_CLIENT.close()
+            _MONGO_CLIENT = None
+        _MONGO_INDEXES_READY = False
+
+
 class MongoDatabaseConnection:
-    """Small adapter retaining the existing SQL-style calls over MongoDB."""
+    """Small adapter retaining the existing SQL-style calls over shared MongoDB."""
     def __init__(self):
-        from pymongo import MongoClient
-        self.client = MongoClient(MONGODB_URI, serverSelectionTimeoutMS=10000)
+        self.client = get_mongo_client()
         self.db = self.client[MONGODB_NAME]
-        # Fail fast if the URI is invalid or MongoDB is unreachable.
-        self.client.admin.command("ping")
         self.settings = self.db["settings"]
         self.relay_map = self.db["relay_map"]
         self.movies = self.db["movie_posts"]
-        self.movies.create_index("title_base")
-        # Internet-discovered suggestion titles and channel-managed suggestion titles
-        # remain separate from the photo/details movie database.
         self.title_index = self.db["title_index"]
-        self.title_index.create_index([("title_base", 1), ("year", 1)], unique=True)
         self.suggestions = self.db["suggestion_titles"]
-        self.suggestions.create_index([("title_base", 1), ("year", 1)], unique=True)
         self.users = self.db["bot_users"]
-        self.users.create_index("user_id", unique=True)
         self.broadcast_deliveries = self.db["broadcast_deliveries"]
-        self.broadcast_deliveries.create_index([("source_chat_id", 1), ("source_message_id", 1)])
         self.groups = self.db["bot_groups"]
-        self.groups.create_index("chat_id", unique=True)
         self.premium_users = self.db["premium_users"]
-        self.premium_users.create_index("user_id", unique=True)
 
     def execute(self, sql, params=()):
         normalized = " ".join(sql.lower().split())
@@ -226,7 +275,8 @@ class MongoDatabaseConnection:
         return self
 
     def __exit__(self, exc_type, exc_value, traceback):
-        self.client.close()
+        # The process-wide MongoClient is intentionally kept open and pooled.
+        return False
 
 
 class DatabaseConnection:
@@ -892,7 +942,7 @@ async def get_http_client():
     if _HTTP_CLIENT is None or _HTTP_CLIENT.is_closed:
         _HTTP_CLIENT = httpx.AsyncClient(
             timeout=httpx.Timeout(10.0, connect=5.0),
-            limits=httpx.Limits(max_connections=30, max_keepalive_connections=15),
+            limits=httpx.Limits(max_connections=100, max_keepalive_connections=30),
         )
     return _HTTP_CLIENT
 
@@ -926,20 +976,35 @@ async def close_http_client(app):
         await _HTTP_CLIENT.aclose()
     _HTTP_CLIENT = None
 
+    await asyncio.to_thread(close_mongo_client)
+
 
 async def cached_api_json(cache_key, request_factory):
+    """TTL cache with request coalescing so identical misses make one API call."""
     now = time.monotonic()
     cached = _API_CACHE.get(cache_key)
     if cached and now - cached[0] < _API_CACHE_TTL:
         return cached[1]
-    response = await request_factory()
-    data = response.json()
-    _API_CACHE[cache_key] = (now, data)
-    if len(_API_CACHE) > 500:
-        cutoff = now - _API_CACHE_TTL
-        for key in [key for key, value in _API_CACHE.items() if value[0] < cutoff]:
-            _API_CACHE.pop(key, None)
-    return data
+
+    task = _API_INFLIGHT.get(cache_key)
+    if task is None:
+        async def load():
+            response = await request_factory()
+            return response.json()
+        task = asyncio.create_task(load())
+        _API_INFLIGHT[cache_key] = task
+
+    try:
+        data = await task
+        _API_CACHE[cache_key] = (time.monotonic(), data)
+        if len(_API_CACHE) > 1000:
+            cutoff = time.monotonic() - _API_CACHE_TTL
+            for key in [key for key, value in _API_CACHE.items() if value[0] < cutoff]:
+                _API_CACHE.pop(key, None)
+        return data
+    finally:
+        if task.done() and _API_INFLIGHT.get(cache_key) is task:
+            _API_INFLIGHT.pop(cache_key, None)
 
 
 async def tmdb_get(path, params=None):
@@ -2916,6 +2981,7 @@ async def application_error_handler(update: object, context: ContextTypes.DEFAUL
 
 
 async def startup_notify(app):
+    await asyncio.to_thread(ensure_mongo_indexes)
     await start_health_server(app)
     try:
         sent = await app.bot.send_message(chat_id=OWNER_ID, text="I'm.alive sir 🤓")
@@ -2933,7 +2999,16 @@ def main():
         missing.append("MONGODB_URI")
     if missing:
         raise SystemExit("Missing configuration: " + ", ".join(missing))
-    app = ApplicationBuilder().token(TOKEN).post_init(startup_notify).post_shutdown(close_http_client).build()
+    app = (
+        ApplicationBuilder()
+        .token(TOKEN)
+        .concurrent_updates(8)
+        .connection_pool_size(64)
+        .pool_timeout(10)
+        .post_init(startup_notify)
+        .post_shutdown(close_http_client)
+        .build()
+    )
     app.add_error_handler(application_error_handler)
     # React to every new PM, group/supergroup message and channel post.
     # Keep these in a separate early handler group so later bot handlers still run.
