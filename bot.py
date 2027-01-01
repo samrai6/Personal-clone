@@ -2990,7 +2990,7 @@ async def startup_notify(app):
     await asyncio.to_thread(ensure_mongo_indexes)
     await start_health_server(app)
     try:
-        sent = await app.bot.send_message(chat_id=OWNER_ID, text="I'm.alive sir 🤓")
+        sent = await app.bot.send_message(chat_id=OWNER_ID, text="<b>I'm.alive sir 🤓</b>", parse_mode="HTML")
         schedule_auto_delete(sent, app.bot)
         log.info("Startup notification sent to owner")
     except Exception as exc:
